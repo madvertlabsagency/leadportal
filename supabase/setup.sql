@@ -1394,6 +1394,11 @@ insert into public.sources (kind, name, is_enabled, run_every_minutes, config) v
   jsonb_build_object('searches_per_run', 3, 'lookback_days', 7, 'icps', jsonb_build_array(), 'focus', '')
 ),
 (
+  'ai_jobs', 'AI job board search', true, 360,
+  jsonb_build_object('searches_per_run', 3, 'lookback_days', 14, 'icps', jsonb_build_array(), 'focus', '',
+                     'extra_sites', jsonb_build_array())
+),
+(
   'reddit', 'Reddit — ICP subreddits', false, 15,
   jsonb_build_object(
     'subreddits', jsonb_build_array('solar', 'SolarDIY', 'smallbusiness', 'Entrepreneur', 'PPC', 'FacebookAds',

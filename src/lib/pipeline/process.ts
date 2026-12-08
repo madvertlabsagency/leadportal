@@ -196,7 +196,8 @@ export async function processOne(
 ): Promise<SignalOutcome> {
   const isManual = signal.source_kind === "manual";
   // People's captures and AI web search results were already chosen as likely intent: skip the keyword screen.
-  const preScreened = isManual || signal.source_kind === "ai_search";
+  // People and the AI searches already picked these for intent, so the keyword screen would only lose good ones.
+  const preScreened = isManual || signal.source_kind === "ai_search" || signal.source_kind === "ai_jobs";
 
   // 1. Dedupe against earlier signals (same text or near-identical SimHash).
   const similar = await db.rpc("find_similar_signal", { p_signal_id: signal.id });

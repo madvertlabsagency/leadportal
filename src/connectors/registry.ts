@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiJobsConnector } from "./ai-jobs";
 import { aiSearchConnector } from "./ai-search";
 import { googleAlertsConnector } from "./google-alerts";
 import { redditConnector } from "./reddit";
@@ -17,7 +18,7 @@ export const manualConnector: Connector<Record<string, never>> = {
   fetch: async () => [],
 };
 
-const CONNECTORS = [aiSearchConnector, rssConnector, googleAlertsConnector, redditConnector, manualConnector] as Connector<unknown>[];
+const CONNECTORS = [aiSearchConnector, aiJobsConnector, rssConnector, googleAlertsConnector, redditConnector, manualConnector] as Connector<unknown>[];
 
 const BY_KIND = new Map(CONNECTORS.map((c) => [c.kind, c]));
 
@@ -38,7 +39,7 @@ export const UNAVAILABLE_SOURCES: Record<string, ConnectorInfo> = {
     kind: "ats",
     label: "Public job boards",
     description: "Greenhouse / Lever / Ashby public job-board APIs for companies hiring media buyers.",
-    compliance: "Planned: official public job-board APIs only.",
+    compliance: "Planned: official public job-board APIs only. Until then, AI job board search already finds these companies' public job pages.",
     scheduled: false,
   },
   hackernews: {

@@ -44,7 +44,7 @@ describe("ensureStarterData", () => {
   it("only keeps built-in sources present once ICPs exist", async () => {
     const { db, calls } = fakeDb(4);
     expect(await ensureStarterData(db)).toEqual({ icpsAdded: 0, checked: true });
-    expect(calls.filter((c) => c.op === "upsert").map((c) => `${c.table}:${c.rows?.length}`)).toEqual(["sources:1"]);
+    expect(calls.filter((c) => c.op === "upsert").map((c) => `${c.table}:${c.rows?.length}`)).toEqual(["sources:2"]);
   });
 
   it("adds nothing when it can't count the ICPs", async () => {

@@ -93,7 +93,7 @@ Answer [] if nothing qualifies.`;
 
 const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
 /** "AE" → "United Arab Emirates (AE)". */
-function countryName(code: string): string {
+export function countryName(code: string): string {
   try {
     const name = regionNames.of(code);
     return name && name !== code ? `${name} (${code})` : code;
@@ -170,7 +170,7 @@ export type FindingsResult = { signals: RawSignal[]; dropped: { notInResults: nu
  */
 export function extractFindings(
   blocks: WebSearchBlock[],
-  options: { now: Date; lookbackDays: number; icpSlug: string; market?: string },
+  options: { now: Date; lookbackDays: number; icpSlug: string; market?: string; sourceKind?: string; foundBy?: string },
 ): FindingsResult {
   const results = new Map<string, { url: string; title: string; pageAge: string | null }>();
   const cited = new Map<string, string[]>();
@@ -236,7 +236,7 @@ export function extractFindings(
     // Prefer the words the search tool itself cited from the page; fall back to Claude's quote.
     const body = cleanBody(citations.length ? citations.slice(0, 4).join("\n") : quote);
     signals.push({
-      sourceKind: "ai_search",
+      sourceKind: options.sourceKind ?? "ai_search",
       externalId: null,
       url: result?.url ?? f.data.url,
       title: cleanTitle(f.data.title || result?.title || null),
@@ -247,13 +247,92 @@ export function extractFindings(
       extra: {
         icp_hint: options.icpSlug,
         ...(options.market ? { market: options.market } : {}),
-        found_by: "claude_web_search",
+        found_by: options.foundBy ?? "claude_web_search",
         why: f.data.why?.trim().slice(0, 300) || null,
         quote_verified: citations.length > 0,
       },
     });
   }
   return { signals, dropped };
+}
+
+/** What differs between the AI searches (posts vs job ads); the planning, checks and logging are shared. */
+export type AiSearchVariant = {
+  /** For messages, e.g. "AI web search". */
+  name: string;
+  sourceKind: string;
+  foundBy: string;
+  system: string;
+  buildPrompt: (plan: RunPlan<IcpRule>, now: Date) => string;
+  /** Search only these sites for this run (null = the whole web minus the blocked list). */
+  allowedDomains?: (plan: RunPlan<IcpRule>) => string[] | null;
+};
+
+export async function runAiSearch(variant: AiSearchVariant, config: AiSearchConfig, ctx: ConnectorContext): Promise<RawSignal[]> {
+  if (!ctx.ai) {
+    if (ctx.aiUnavailableReason) {
+      ctx.log("warn", `Skipped: ${ctx.aiUnavailableReason}`);
+      return [];
+    }
+    throw new ConnectorConfigError(`${variant.name} needs ANTHROPIC_API_KEY (README step 6.2).`);
+  }
+  const active = (ctx.icps ?? []).filter((icp) => icp.is_active);
+  if (active.length === 0) {
+    throw new ConnectorConfigError(
+      "There are no active ICPs to search for. The portal adds its 6 starter ICPs by itself when the list is empty; if they were all switched off, switch at least one back on.",
+    );
+  }
+  const chosen = config.icps.length ? active.filter((icp) => config.icps.includes(icp.slug)) : active;
+  if (chosen.length === 0) {
+    throw new ConnectorConfigError("None of the ICPs picked in this source's settings is active. Edit the source and pick at least one.");
+  }
+  const plan = planSearch(chosen, config, runSlot(ctx.now, ctx.runEveryMinutes, ctx.manual));
+  if (!plan) throw new ConnectorConfigError("Every ICP has a share of 0 in this source's settings. Edit the source and give one a share.");
+  const { icp } = plan;
+
+  const estimate = aiSearchRunCostUsd(config.searches_per_run);
+  if (ctx.ai.remainingBudgetUsd < estimate) {
+    ctx.log("warn", `Skipped: only $${ctx.ai.remainingBudgetUsd.toFixed(2)} of this month's AI budget is left.`);
+    return [];
+  }
+
+  ctx.log("info", `Searching for ${icp.name} in ${plan.marketLabel} (up to ${config.searches_per_run} searches, last ${config.lookback_days} days)`);
+  const allowed = variant.allowedDomains?.(plan) ?? null;
+  const response = await ctx.ai.webSearch({
+    system: variant.system,
+    prompt: variant.buildPrompt(plan, ctx.now),
+    maxSearches: config.searches_per_run,
+    blockedDomains: AI_SEARCH_BLOCKED_DOMAINS,
+    ...(allowed?.length ? { allowedDomains: allowed } : {}),
+    country: plan.countries[0] ?? null,
+  });
+  if (response.droppedCountry) {
+    ctx.log("info", `Searched without a set location (the search provider doesn't cover ${response.droppedCountry}); the market is named in the request instead.`);
+  }
+  if (response.stopReason === "refusal") {
+    ctx.log("warn", "Claude declined this search.");
+    return [];
+  }
+
+  const { signals, dropped } = extractFindings(response.blocks, {
+    now: ctx.now,
+    lookbackDays: config.lookback_days,
+    icpSlug: icp.slug,
+    market: plan.market,
+    sourceKind: variant.sourceKind,
+    foundBy: variant.foundBy,
+  });
+  const notes = [
+    dropped.notInResults ? `${dropped.notInResults} not in the search results` : null,
+    dropped.blocked ? `${dropped.blocked} on excluded sites` : null,
+    dropped.old ? `${dropped.old} too old` : null,
+    dropped.invalid ? `${dropped.invalid} malformed` : null,
+  ].filter(Boolean);
+  ctx.log(
+    "info",
+    `${response.searches} searches ($${response.costUsd.toFixed(3)}): ${signals.length} possible leads${notes.length ? `; dropped ${notes.join(", ")}` : ""}`,
+  );
+  return signals;
 }
 
 export const aiSearchConnector: Connector<AiSearchConfig> = {
@@ -268,69 +347,16 @@ export const aiSearchConnector: Connector<AiSearchConfig> = {
   usesAi: true,
   timeBudgetMs: 42_000,
   configSchema: aiSearchConfigSchema,
-  async fetch(config, ctx: ConnectorContext) {
-    if (!ctx.ai) {
-      if (ctx.aiUnavailableReason) {
-        ctx.log("warn", `Skipped: ${ctx.aiUnavailableReason}`);
-        return [];
-      }
-      throw new ConnectorConfigError("AI web search needs ANTHROPIC_API_KEY (README step 6.2).");
-    }
-    const active = (ctx.icps ?? []).filter((icp) => icp.is_active);
-    if (active.length === 0) {
-      throw new ConnectorConfigError(
-        "There are no active ICPs to search for. The portal adds its 6 starter ICPs by itself when the list is empty; if they were all switched off, switch at least one back on.",
-      );
-    }
-    const chosen = config.icps.length ? active.filter((icp) => config.icps.includes(icp.slug)) : active;
-    if (chosen.length === 0) {
-      throw new ConnectorConfigError("None of the ICPs picked in this source's settings is active. Edit the source and pick at least one.");
-    }
-    const plan = planSearch(chosen, config, runSlot(ctx.now, ctx.runEveryMinutes, ctx.manual));
-    if (!plan) throw new ConnectorConfigError("Every ICP has a share of 0 in this source's settings. Edit the source and give one a share.");
-    const { icp } = plan;
-
-    const estimate = aiSearchRunCostUsd(config.searches_per_run);
-    if (ctx.ai.remainingBudgetUsd < estimate) {
-      ctx.log("warn", `Skipped: only $${ctx.ai.remainingBudgetUsd.toFixed(2)} of this month's AI budget is left.`);
-      return [];
-    }
-
-    ctx.log(
-      "info",
-      `Searching for ${icp.name} in ${plan.marketLabel} (up to ${config.searches_per_run} searches, last ${config.lookback_days} days)`,
-    );
-    const response = await ctx.ai.webSearch({
-      system: SEARCH_SYSTEM_PROMPT,
-      prompt: buildSearchPrompt(plan, config, ctx.now),
-      maxSearches: config.searches_per_run,
-      blockedDomains: AI_SEARCH_BLOCKED_DOMAINS,
-      country: plan.countries[0] ?? null,
-    });
-    if (response.droppedCountry) {
-      ctx.log("info", `Searched without a set location (the search provider doesn't cover ${response.droppedCountry}); the market is named in the request instead.`);
-    }
-    if (response.stopReason === "refusal") {
-      ctx.log("warn", "Claude declined this search.");
-      return [];
-    }
-
-    const { signals, dropped } = extractFindings(response.blocks, {
-      now: ctx.now,
-      lookbackDays: config.lookback_days,
-      icpSlug: icp.slug,
-      market: plan.market,
-    });
-    const notes = [
-      dropped.notInResults ? `${dropped.notInResults} not in the search results` : null,
-      dropped.blocked ? `${dropped.blocked} on excluded sites` : null,
-      dropped.old ? `${dropped.old} too old` : null,
-      dropped.invalid ? `${dropped.invalid} malformed` : null,
-    ].filter(Boolean);
-    ctx.log(
-      "info",
-      `${response.searches} searches ($${response.costUsd.toFixed(3)}): ${signals.length} possible leads${notes.length ? `; dropped ${notes.join(", ")}` : ""}`,
-    );
-    return signals;
-  },
+  fetch: (config, ctx) =>
+    runAiSearch(
+      {
+        name: "AI web search",
+        sourceKind: "ai_search",
+        foundBy: "claude_web_search",
+        system: SEARCH_SYSTEM_PROMPT,
+        buildPrompt: (plan, now) => buildSearchPrompt(plan, config, now),
+      },
+      config,
+      ctx,
+    ),
 };

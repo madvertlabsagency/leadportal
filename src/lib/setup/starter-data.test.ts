@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { aiJobsConfigSchema } from "@/connectors/ai-jobs";
 import { aiSearchConfigSchema } from "@/connectors/ai-search";
 import { connectorInfo } from "@/connectors/registry";
 import { DEFAULT_ICP_WEIGHTS } from "@/lib/sources/ai-search-plan";
@@ -58,5 +59,7 @@ describe("starter data", () => {
   it("stores AI search settings that parse to the defaults", () => {
     const ai = BUILT_IN_SOURCES.find((s) => s.kind === "ai_search");
     expect(aiSearchConfigSchema.parse(ai?.config)).toEqual(aiSearchConfigSchema.parse({}));
+    const jobs = BUILT_IN_SOURCES.find((s) => s.kind === "ai_jobs");
+    expect(aiJobsConfigSchema.parse(jobs?.config)).toEqual(aiJobsConfigSchema.parse({}));
   });
 });

@@ -32,7 +32,10 @@ export type WebSearchRequest = {
   system: string;
   prompt: string;
   maxSearches: number;
+  /** Sites the search must skip. Ignored when allowedDomains is set (the API takes one or the other). */
   blockedDomains: string[];
+  /** Search only these sites (and their subdomains). */
+  allowedDomains?: string[];
   /** ISO country code to bias results towards (approximate user location). */
   country: string | null;
 };

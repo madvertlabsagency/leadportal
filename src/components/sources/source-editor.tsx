@@ -196,7 +196,11 @@ export function SourceEditor({
   const [marketWeights, setMarketWeights] = useState(() => initialMarketWeights(source.config));
   const shares = icpShares(icps, icpWeights);
   const [focus, setFocus] = useState(typeof source.config.focus === "string" ? source.config.focus : "");
-  const isAiSearch = source.kind === "ai_search";
+  const [extraSites, setExtraSites] = useState(() =>
+    (Array.isArray(source.config.extra_sites) ? (source.config.extra_sites as string[]) : []).join(", "),
+  );
+  const isAiSearch = source.usesAi;
+  const isJobs = source.kind === "ai_jobs";
   const intervals = isAiSearch ? INTERVALS.filter((m) => m >= 60) : INTERVALS;
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
@@ -226,6 +230,14 @@ export function SourceEditor({
         icp_weights: icpWeights,
         market_weights: marketWeights,
         focus: focus.trim(),
+        ...(isJobs
+          ? {
+              extra_sites: extraSites
+                .split(/[\s,]+/)
+                .map((s) => s.trim())
+                .filter(Boolean),
+            }
+          : {}),
       };
     }
     setError(null);
@@ -385,6 +397,15 @@ export function SourceEditor({
               ))}
             </div>
           </fieldset>
+          {isJobs ? (
+            <Field
+              label="More job sites (optional)"
+              htmlFor="ai-extra-sites"
+              hint="Comma-separated, e.g. dubizzle.com, jobs.example.ae. Indeed, Bayt, GulfTalent, Naukrigulf, Reed, Totaljobs, ZipRecruiter, Glassdoor and company careers pages are already included."
+            >
+              <TextInput id="ai-extra-sites" value={extraSites} onChange={(e) => setExtraSites(e.target.value)} />
+            </Field>
+          ) : null}
           <Field label="Extra direction (optional)" htmlFor="ai-focus" hint="For example: focus on Texas and Florida, or skip franchises.">
             <TextInput id="ai-focus" value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={300} />
           </Field>

@@ -9,6 +9,8 @@ export type SourceView = {
   compliance: string;
   available: boolean;
   scheduled: boolean;
+  /** Calls Claude (AI web search, AI job board search): shows AI settings and a cost estimate. */
+  usesAi: boolean;
   isEnabled: boolean;
   runEveryMinutes: number;
   config: Record<string, unknown>;

@@ -41,7 +41,8 @@ export function createWebSearch(options: {
       type: "web_search_20260318" as const,
       name: "web_search" as const,
       max_uses: request.maxSearches,
-      blocked_domains: request.blockedDomains,
+      // The API accepts allowed_domains or blocked_domains, never both.
+      ...(request.allowedDomains?.length ? { allowed_domains: request.allowedDomains } : { blocked_domains: request.blockedDomains }),
       allowed_callers: ["direct" as const],
       ...(location ? { user_location: { type: "approximate" as const, country: location } } : {}),
     });

@@ -326,7 +326,7 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         {feeds !== null ? <Badge variant="outline">{feeds} feed{feeds === 1 ? "" : "s"}</Badge> : null}
         {subs !== null ? <Badge variant="outline">{subs} subreddits</Badge> : null}
-        {source.kind === "ai_search" ? (
+        {source.usesAi ? (
           <Badge variant="outline" data-testid="ai-search-estimate">
             ≈ ${aiSearchMonthlyCostUsd(Number(source.config.searches_per_run ?? 3) || 3, source.runEveryMinutes).toFixed(0)}/month
           </Badge>

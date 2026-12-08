@@ -44,6 +44,16 @@ test.describe("Source health (demo mode)", () => {
     await expect(page.getByLabel("UAE & GCC share")).toHaveValue("50");
     await page.keyboard.press("Escape");
 
+    // The AI job board search comes next, with its own cost estimate and extra job sites.
+    const jobs = page.locator('[data-testid="source-card"][data-kind="ai_jobs"]');
+    await expect(cards.nth(1)).toHaveAttribute("data-kind", "ai_jobs");
+    await expect(jobs).toContainText("Indeed");
+    await expect(jobs.getByTestId("ai-search-estimate")).toContainText("$5/month");
+    await jobs.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByLabel("More job sites (optional)")).toBeVisible();
+    await expect(page.getByLabel("Only posts from the last")).toHaveValue("14");
+    await page.keyboard.press("Escape");
+
     // Feed settings open in a dialog.
     const rss = page.locator('[data-testid="source-card"][data-kind="rss"]');
     await rss.getByRole("button", { name: "Edit" }).click();

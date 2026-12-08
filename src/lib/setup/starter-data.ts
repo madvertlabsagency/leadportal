@@ -203,9 +203,13 @@ export const STARTER_ICPS: StarterIcp[] = [
 /** Stored AI web search settings; empty weights mean "use the playbook defaults" (see ai-search-plan.ts). */
 export const STARTER_AI_SEARCH_CONFIG = { searches_per_run: 3, lookback_days: 7, icps: [] as string[], focus: "" };
 
+/** Stored AI job board search settings (job ads stay up longer, so a 14-day window). */
+export const STARTER_AI_JOBS_CONFIG = { searches_per_run: 3, lookback_days: 14, icps: [] as string[], focus: "", extra_sites: [] as string[] };
+
 /** Sources the app keeps present even after setup (a new connector appears without SQL). Existing rows are never changed. */
 export const BUILT_IN_SOURCES = [
   { kind: "ai_search", name: "AI web search", is_enabled: true, run_every_minutes: 180, config: STARTER_AI_SEARCH_CONFIG },
+  { kind: "ai_jobs", name: "AI job board search", is_enabled: true, run_every_minutes: 360, config: STARTER_AI_JOBS_CONFIG },
 ];
 
 /** Every connector a new portal lists on Source health. Only the ones that need no setup start switched on. */

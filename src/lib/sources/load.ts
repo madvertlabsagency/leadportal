@@ -7,6 +7,7 @@ import { requireMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
 import { AI_MODE_LABEL, chooseAiMode, parseAiSettings } from "@/lib/pipeline/settings";
 import { ensureStarterData } from "@/lib/setup/starter";
+import { BUILT_IN_SOURCES } from "@/lib/setup/starter-data";
 import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { RunView, SchedulerView, SourcesData, SourceView } from "./types";
@@ -42,7 +43,7 @@ const runRow = z.object({
   log: z.array(z.object({ at: z.string(), level: z.string(), message: z.string() })).catch([]),
 });
 
-const KIND_ORDER = ["ai_search", "google_alerts", "rss", "reddit", "manual", "ats", "hackernews", "x"];
+const KIND_ORDER = ["ai_search", "ai_jobs", "google_alerts", "rss", "reddit", "manual", "ats", "hackernews", "x"];
 
 function toView(row: z.infer<typeof sourceRow>): SourceView {
   const info = connectorInfo(row.kind);
@@ -55,6 +56,7 @@ function toView(row: z.infer<typeof sourceRow>): SourceView {
     compliance: info?.compliance ?? "",
     available: info?.available ?? false,
     scheduled: info?.scheduled ?? false,
+    usesAi: info?.usesAi ?? false,
     isEnabled: row.is_enabled,
     runEveryMinutes: row.run_every_minutes,
     config: row.config,
@@ -101,7 +103,8 @@ export async function loadSources(): Promise<SourcesData> {
   let rows = sourcesRes.data ?? [];
   let icpRows = icpRes.data ?? [];
   // A new built-in source (e.g. AI web search) and, on a fresh database, the starter ICPs appear without anyone running SQL.
-  if ((!rows.some((r) => r.kind === "ai_search") || (!icpRes.error && icpRows.length === 0)) && hasAdminCredentials()) {
+  const missingBuiltIn = BUILT_IN_SOURCES.some((b) => !rows.some((r) => r.kind === b.kind && r.name === b.name));
+  if ((missingBuiltIn || (!icpRes.error && icpRows.length === 0)) && hasAdminCredentials()) {
     const added = await ensureStarterData(createSupabaseAdminClient());
     const [again, icpsAgain] = await Promise.all([
       supabase.from("sources").select(SOURCE_COLUMNS),
@@ -238,6 +241,7 @@ function demoSources(role: string): SourcesData {
       compliance: info?.compliance ?? "",
       available: info?.available ?? false,
       scheduled: info?.scheduled ?? false,
+      usesAi: info?.usesAi ?? false,
       isEnabled: false,
       runEveryMinutes: 30,
       config: {},
@@ -263,6 +267,16 @@ function demoSources(role: string): SourcesData {
       lastItemsFound: 4,
       totalItemsFound: 61,
       config: { searches_per_run: 3, lookback_days: 7, icps: [], focus: "" },
+    }),
+    make("00000000-0000-4000-8000-0000000000a7", "ai_jobs", "AI job board search", {
+      isEnabled: true,
+      runEveryMinutes: 360,
+      lastRunAt: ago(130),
+      lastSuccessAt: ago(130),
+      lastStatus: "ok",
+      lastItemsFound: 2,
+      totalItemsFound: 18,
+      config: { searches_per_run: 3, lookback_days: 14, icps: [], focus: "", extra_sites: [] },
     }),
     make("00000000-0000-4000-8000-0000000000a1", "google_alerts", "Google Alerts", {
       isEnabled: true,
@@ -316,7 +330,7 @@ function demoSources(role: string): SourcesData {
       itemsNew: 4,
       error: null,
       log: [
-        { at: ago(52), level: "info", message: "Searching for Solar — USA (up to 3 searches, last 7 days)" },
+        { at: ago(52), level: "info", message: "Searching for Solar — USA in USA (up to 3 searches, last 7 days)" },
         { at: ago(52), level: "info", message: "3 searches ($0.041): 5 possible leads; dropped 1 not in the search results" },
       ],
     },

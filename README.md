@@ -345,6 +345,28 @@ how often it runs, how many searches, the **ICP priorities** (Off switches one o
 **market split** or an extra direction ("focus on Texas"), use **Edit**, which also shows
 each ICP's share and the monthly cost.
 
+**AI job board search runs next to it.** Every 6 hours it picks one ICP and one market the
+same way and searches only job sites for a business in that ICP hiring a media buyer,
+performance or digital marketer, marketing manager, SEO or CRM specialist: work Madvert
+can do instead. Job sites searched:
+
+| Market | Job sites |
+| --- | --- |
+| UAE & GCC | Indeed (ae., sa., qa.… indeed.com), Bayt, GulfTalent, Naukrigulf, Laimoon, Glassdoor UAE |
+| USA | Indeed, ZipRecruiter, Glassdoor, SimplyHired, Monster, Built In, Wellfound |
+| UK | Indeed UK, Reed, Totaljobs, CV-Library, Glassdoor UK, Jobsite |
+| Every market | Company careers pages on Greenhouse, Lever, Ashby, Workable and SmartRecruiters |
+
+Add more sites (for example a local board) in **Edit → More job sites**. Agencies and
+recruiters hiring for unnamed clients are skipped. Job ads from the last 14 days count.
+
+**How Indeed is covered:** Indeed closed its public job-search (Publisher) API to new
+developers, and its terms forbid bots, as do Glassdoor's, Bayt's and Naukrigulf's. So the
+portal **never opens these sites itself**, and its own HTTP client refuses them. Claude's web
+search, Anthropic's official search, finds their public job ads the way a person searching
+would. We keep only the link, the job title and the text the search quoted. You open the
+link in your browser.
+
 *Optional:* to run collection from somewhere else (Vercel Cron, an uptime monitor),
 add a long random `CRON_SECRET` in Vercel. Then call
 `https://YOUR-ADDRESS/api/cron/tick` with the header
@@ -416,7 +438,9 @@ Only capture public business posts. Never paste private messages or personal det
    market were searched (for example "Searching for Real Estate in UAE & GCC") and how
    many possible leads were found. They show up in the Live Feed once
    checked, usually within one or two runs.
-3. **Automatic:** after 10–20 minutes, **Automatic collection** shows
+3. **AI job board search:** **Source health → AI job board search → Run now**. The run
+   log shows the ICP and market, and how many job ads were found.
+4. **Automatic:** after 10–20 minutes, **Automatic collection** shows
    "Last run … ago".
 
 ### 6.9 Which sources, and why
@@ -424,12 +448,13 @@ Only capture public business posts. Never paste private messages or personal det
 | Source | Status | Terms |
 | --- | --- | --- |
 | AI web search | ✅ On | Anthropic's official web search tool for Claude. The portal fetches nothing itself. Forbidden platforms and Reddit are excluded. |
+| AI job board search (Indeed, Bayt, GulfTalent, Reed, ZipRecruiter…) | ✅ On | Same official search, limited to job sites. These boards have no public search API ([Indeed's Publisher API is closed to new developers](https://100hires.com/indeed-api.html)) and their terms bar bots ([Indeed](https://conductatlas.com/platform/indeed/indeed-terms-of-service/provision/CA-P-028619/prohibition-on-scraping-automated-access-and-bot-activity/), [Naukrigulf](https://naukrigulf.com/terms-and-conditions)), so the portal never opens them. Only links and the quoted text the search returned are kept. |
 | Google Alerts | ✅ On | Google offers RSS delivery for Alerts ([how-to](https://zapier.com/blog/track-google-alerts-in-any-app/)). The portal still checks `robots.txt` on every request. |
 | RSS / Atom feeds | ✅ On | Public feeds, published for automated readers. `robots.txt` is checked. |
 | Manual capture | ✅ On | A person saves a post they are reading. No automated access. |
 | Reddit | ⏸ Off | Official Data API only. Needs Reddit's approval, and a contract for commercial use (6.6). |
 | X (Twitter) | ⏸ Off | Paid API only. |
-| Job boards (Greenhouse, Lever, Ashby) | Planned | Public job-board APIs. |
+| Job boards (Greenhouse, Lever, Ashby) by API | Planned | Public job-board APIs. AI job board search already finds these companies' job pages. |
 | Hacker News | Not built | Free official API ([HN Algolia](https://hn.algolia.com/api)), but few posts match your ICPs. |
 | LinkedIn, Facebook, Instagram, Upwork | 🚫 Never | Their terms forbid automated collection. They are used only as *links*, and Capture works by hand. |
 
@@ -512,7 +537,7 @@ You will:
 | Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 7) |
 | GitHub Actions | $0 |
 | Email (Resend free tier) | $0 at team scale |
-| Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
+| Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. **AI job board search** (3 searches every 6 hours) adds about **$5 a month**. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
 
 ---

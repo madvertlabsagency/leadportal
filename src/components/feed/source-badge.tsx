@@ -1,4 +1,4 @@
-import { Bell, Bookmark, Briefcase, Rss, Sparkles, type LucideIcon } from "lucide-react";
+import { Bell, Bookmark, Briefcase, BriefcaseBusiness, Rss, Sparkles, type LucideIcon } from "lucide-react";
 import { BrandIcon, type BrandGlyph } from "@/components/icons/brand-icons";
 import { sourceLabel } from "@/lib/leads/format";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ const SOURCE_ICONS: Record<string, { glyph?: BrandGlyph; icon?: LucideIcon; colo
   ats: { icon: Briefcase, color: "#0f6bff" },
   manual: { icon: Bookmark, color: "#8b5cf6" },
   ai_search: { icon: Sparkles, color: "#0f6bff" },
+  ai_jobs: { icon: BriefcaseBusiness, color: "#0ea5a4" },
 };
 
 export function SourceIcon({ kind, className }: { kind: string; className?: string }) {

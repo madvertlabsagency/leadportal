@@ -4,7 +4,7 @@ import type { WebSearchRequest } from "@/connectors/types";
 vi.mock("server-only", () => ({}));
 const { createWebSearch } = await import("./web-search");
 
-type Body = { tools: { user_location?: { country: string } }[] };
+type Body = { tools: { user_location?: { country: string }; allowed_domains?: string[]; blocked_domains?: string[] }[] };
 
 const OK = {
   id: "msg_1",
@@ -59,6 +59,16 @@ describe("web search location", () => {
     const us = await search(request("US"));
     expect(us.droppedCountry).toBeNull();
     expect(sent.map((b) => b.tools[0].user_location?.country ?? null)).toEqual([null, "US"]);
+  });
+
+  it("sends either allowed or blocked sites, never both", async () => {
+    const { sent, search } = fakeApi([]);
+    await search({ ...request("US"), allowedDomains: ["indeed.com", "bayt.com"] });
+    await search(request("US"));
+    expect(sent[0].tools[0].allowed_domains).toEqual(["indeed.com", "bayt.com"]);
+    expect(sent[0].tools[0].blocked_domains).toBeUndefined();
+    expect(sent[1].tools[0].allowed_domains).toBeUndefined();
+    expect(sent[1].tools[0].blocked_domains).toEqual(["linkedin.com"]);
   });
 
   it("does not hide other request errors", async () => {

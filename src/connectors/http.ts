@@ -1,6 +1,6 @@
 import { APP } from "@/config/app";
 import { log } from "@/lib/log";
-import { forbiddenHostMessage, isForbiddenHost } from "./policy";
+import { forbiddenHostMessage, isNoFetchHost } from "./policy";
 import { ALLOW_ALL, DISALLOW_ALL, isAllowed, parseRobots, type RobotsRules } from "./robots";
 
 /**
@@ -138,7 +138,7 @@ export class PoliteHttp {
       let res: HttpResponse | null = null;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const next = new URL(target);
-        if ((next.protocol !== "https:" && next.protocol !== "http:") || isForbiddenHost(next.hostname)) return DISALLOW_ALL;
+        if ((next.protocol !== "https:" && next.protocol !== "http:") || isNoFetchHost(next.hostname)) return DISALLOW_ALL;
         res = await this.send(target, { method: "GET", robots: false, maxBytes: 500_000 }, 1);
         const location = res.headers.get("location");
         if (!isRedirect(res.status) || !location) break;
@@ -171,7 +171,7 @@ export class PoliteHttp {
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
         throw new HttpError(`Unsupported URL scheme: ${parsed.protocol}`, null, current);
       }
-      if (isForbiddenHost(parsed.hostname)) throw new ForbiddenHostError(current);
+      if (isNoFetchHost(parsed.hostname)) throw new ForbiddenHostError(current);
       if (opts.robots !== false) {
         const rules = await this.robotsFor(parsed.origin);
         if (!isAllowed(rules, parsed.pathname + parsed.search)) throw new RobotsDisallowedError(current);
