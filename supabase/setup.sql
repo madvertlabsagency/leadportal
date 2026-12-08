@@ -1,0 +1,982 @@
+-- =====================================================================
+-- Madvert Labs Lead Portal — complete database setup (generated file).
+-- Paste into Supabase → SQL Editor → Run, ONCE, on a new project.
+-- Do not edit by hand: change supabase/migrations/* then run `npm run db:bundle`.
+-- =====================================================================
+
+-- >>> migrations/20261208000001_core_schema.sql
+-- =====================================================================
+-- Madvert Labs Intent Lead Portal — core schema
+-- Tables: team_members, team_invites, icps, sources, source_runs,
+--         raw_signals, companies, contacts, leads, lead_events, tasks,
+--         outreach_drafts, dnc_list, settings, ai_usage
+-- =====================================================================
+
+create schema if not exists extensions;
+create extension if not exists pg_trgm with schema extensions;
+
+-- ---------------------------------------------------------------------
+-- Enums (closed sets that the UI and pipeline rely on)
+-- ---------------------------------------------------------------------
+create type public.app_role as enum ('admin', 'manager', 'sdr');
+
+create type public.lead_status as enum (
+  'new', 'researching', 'contacted', 'connected', 'replied',
+  'meeting_booked', 'proposal', 'won', 'lost', 'not_a_fit'
+);
+
+create type public.intent_type as enum (
+  'looking_for_agency', 'hiring_marketer', 'complaining_about_leads',
+  'asking_recommendation', 'other'
+);
+
+create type public.urgency_level as enum ('high', 'medium', 'low');
+create type public.score_tier as enum ('hot', 'warm', 'cold');
+
+create type public.signal_status as enum (
+  'pending', 'processing', 'accepted', 'rejected', 'duplicate', 'error'
+);
+
+create type public.task_status as enum ('open', 'done', 'skipped');
+create type public.dnc_kind as enum ('email', 'domain', 'phone');
+
+-- ---------------------------------------------------------------------
+-- Shared helper: keep updated_at fresh
+-- ---------------------------------------------------------------------
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Team
+-- ---------------------------------------------------------------------
+create table public.team_members (
+  id            uuid primary key references auth.users (id) on delete cascade,
+  email         text not null unique check (email = lower(email)),
+  full_name     text,
+  avatar_url    text,
+  role          public.app_role not null default 'sdr',
+  icp_ids       uuid[] not null default '{}',      -- ICPs this rep covers (round-robin)
+  daily_limits  jsonb not null default '{}'::jsonb, -- per-rep overrides of settings.daily_limits
+  is_active     boolean not null default true,
+  last_seen_at  timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+comment on table public.team_members is 'One row per portal user. Created automatically on first sign-in if the email was invited.';
+
+-- Only invited emails can sign in. The first admin is invited from the SQL editor (see README).
+create table public.team_invites (
+  email        text primary key check (email = lower(email) and position('@' in email) > 1),
+  role         public.app_role not null default 'sdr',
+  invited_by   uuid references public.team_members (id) on delete set null,
+  created_at   timestamptz not null default now(),
+  accepted_at  timestamptz
+);
+
+-- ---------------------------------------------------------------------
+-- ICPs (editable from Settings — never hard-coded in the app)
+-- ---------------------------------------------------------------------
+create table public.icps (
+  id                 uuid primary key default gen_random_uuid(),
+  slug               text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  name               text not null check (length(name) between 2 and 80),
+  geography          text not null,                     -- label shown in UI, e.g. "Dubai / UAE"
+  countries          text[] not null default '{}',      -- ISO-3166 alpha-2, e.g. {US} or {AE}
+  cities             text[] not null default '{}',
+  industry_keywords  text[] not null default '{}',
+  intent_keywords    text[] not null default '{}',      -- positive signals
+  negative_keywords  text[] not null default '{}',      -- job seekers, agencies selling, spam…
+  description        text,
+  color              text not null default '#0f6bff' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  is_active          boolean not null default true,
+  sort_order         integer not null default 0,
+  created_by         uuid references public.team_members (id) on delete set null,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------
+-- Source connectors + run log (Source Health page)
+-- ---------------------------------------------------------------------
+create table public.sources (
+  id                    uuid primary key default gen_random_uuid(),
+  kind                  text not null check (kind ~ '^[a-z0-9_]+$'),  -- reddit, rss, google_alerts, ats, hackernews, x, manual
+  name                  text not null,
+  config                jsonb not null default '{}'::jsonb,
+  is_enabled            boolean not null default false,
+  run_every_minutes     integer not null default 15 check (run_every_minutes between 5 and 1440),
+  last_run_at           timestamptz,
+  last_success_at       timestamptz,
+  last_status           text not null default 'never'
+                          check (last_status in ('never', 'running', 'ok', 'error')),
+  last_items_found      integer not null default 0,
+  total_items_found     integer not null default 0,
+  last_error            text,
+  consecutive_failures  integer not null default 0,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now(),
+  unique (kind, name)
+);
+
+create table public.source_runs (
+  id              bigint generated always as identity primary key,
+  source_id       uuid not null references public.sources (id) on delete cascade,
+  started_at      timestamptz not null default now(),
+  finished_at     timestamptz,
+  status          text not null default 'running' check (status in ('running', 'ok', 'error')),
+  items_fetched   integer not null default 0,
+  items_new       integer not null default 0,
+  error           text,
+  log             jsonb not null default '[]'::jsonb
+);
+create index source_runs_source_started_idx on public.source_runs (source_id, started_at desc);
+
+-- ---------------------------------------------------------------------
+-- Raw signals: everything a connector fetched, before AI classification.
+-- Doubles as the processing queue (status + locked_until lease).
+-- ---------------------------------------------------------------------
+create table public.raw_signals (
+  id                uuid primary key default gen_random_uuid(),
+  source_id         uuid references public.sources (id) on delete set null,
+  source_kind       text not null check (source_kind ~ '^[a-z0-9_]+$'),
+  external_id       text,
+  url               text not null,
+  url_hash          text not null unique,   -- sha256 of the normalised URL (exact dedupe)
+  content_hash      text,                   -- sha256 of normalised text (exact text dedupe)
+  simhash           bigint,                 -- 64-bit simhash (fuzzy dedupe)
+  author            text,
+  author_url        text,
+  title             text,
+  body              text,
+  posted_at         timestamptz,
+  fetched_at        timestamptz not null default now(),
+  raw               jsonb not null default '{}'::jsonb,
+  status            public.signal_status not null default 'pending',
+  attempts          smallint not null default 0,
+  locked_until      timestamptz,
+  processed_at      timestamptz,
+  rejection_reason  text,
+  classification    jsonb,
+  duplicate_of      uuid references public.raw_signals (id) on delete set null,
+  captured_by       uuid references public.team_members (id) on delete set null,
+  created_at        timestamptz not null default now()
+);
+create index raw_signals_queue_idx on public.raw_signals (fetched_at)
+  where status in ('pending', 'error');
+create index raw_signals_content_hash_idx on public.raw_signals (content_hash) where content_hash is not null;
+create index raw_signals_source_external_idx on public.raw_signals (source_kind, external_id);
+create index raw_signals_status_created_idx on public.raw_signals (status, created_at desc);
+
+-- ---------------------------------------------------------------------
+-- Companies + contacts (business contact data only — never personal/home data)
+-- ---------------------------------------------------------------------
+create table public.companies (
+  id               uuid primary key default gen_random_uuid(),
+  name             text not null,
+  normalized_name  text generated always as (lower(regexp_replace(name, '[^[:alnum:]]+', '', 'g'))) stored,
+  domain           text unique check (domain is null or domain = lower(domain)),
+  website          text,
+  description      text,
+  industry         text,
+  country          text check (country is null or country ~ '^[A-Z]{2}$'),
+  city             text,
+  address          text,                   -- business address only
+  email            text,
+  phone            text,
+  whatsapp         text,
+  linkedin_url     text,
+  x_url            text,
+  instagram_url    text,
+  facebook_url     text,
+  logo_url         text,
+  employee_range   text,
+  enrichment       jsonb not null default '{}'::jsonb,  -- per-field provenance: where each value was found
+  enriched_at      timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index companies_normalized_name_trgm_idx on public.companies
+  using gin (normalized_name extensions.gin_trgm_ops);
+
+create table public.contacts (
+  id                   uuid primary key default gen_random_uuid(),
+  company_id           uuid references public.companies (id) on delete cascade,
+  full_name            text,
+  role                 text,
+  is_decision_maker    boolean not null default false,
+  email                text,
+  email_status         text not null default 'unknown'
+                         check (email_status in ('public', 'guessed', 'mx_valid', 'unknown')),
+  phone                text,
+  whatsapp             text,
+  linkedin_url         text,
+  linkedin_confidence  text check (linkedin_confidence in ('exact', 'search')),
+  x_url                text,
+  instagram_url        text,
+  data_source          text,               -- human-readable: "company website /team page"
+  source_url           text,               -- the page this contact was found on
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now()
+);
+create index contacts_company_idx on public.contacts (company_id);
+create index contacts_email_idx on public.contacts (lower(email)) where email is not null;
+
+-- ---------------------------------------------------------------------
+-- Leads: an accepted, scored intent signal tied to a company/contact.
+-- A few fields are denormalised so the Live Feed needs one cheap query.
+-- ---------------------------------------------------------------------
+create table public.leads (
+  id                  uuid primary key default gen_random_uuid(),
+  raw_signal_id       uuid unique references public.raw_signals (id) on delete set null,
+  icp_id              uuid references public.icps (id) on delete set null,
+  company_id          uuid references public.companies (id) on delete set null,
+  primary_contact_id  uuid references public.contacts (id) on delete set null,
+
+  company_name        text,
+  person_name         text,
+  person_role         text,
+  country             text check (country is null or country ~ '^[A-Z]{2}$'),
+  city                text,
+
+  intent_type         public.intent_type not null default 'other',
+  intent_score        smallint not null default 0 check (intent_score between 0 and 100),
+  urgency             public.urgency_level not null default 'medium',
+  lead_score          smallint not null default 0 check (lead_score between 0 and 100),
+  score_tier          public.score_tier not null default 'cold',
+  score_breakdown     jsonb not null default '{}'::jsonb,
+  summary             text,                -- AI one-line summary
+  evidence_quote      text,                -- ≤ 25 words quoted from the post
+  ai_reasoning        text,
+
+  source_kind         text not null check (source_kind ~ '^[a-z0-9_]+$'),
+  source_url          text,
+  signal_posted_at    timestamptz,
+  channels            text[] not null default '{}',   -- contact channels found: email, phone, linkedin, whatsapp…
+
+  status              public.lead_status not null default 'new',
+  owner_id            uuid references public.team_members (id) on delete set null,
+  locked_by           uuid references public.team_members (id) on delete set null,
+  locked_until        timestamptz,
+  tags                text[] not null default '{}',
+  is_dnc              boolean not null default false,  -- matched the Do-Not-Contact list → hidden
+  is_sample           boolean not null default false,  -- inserted by the fake-lead script
+
+  first_touch_at      timestamptz,
+  last_activity_at    timestamptz,
+  next_follow_up_at   timestamptz,
+
+  search              tsvector generated always as (
+                        to_tsvector('simple',
+                          coalesce(company_name, '') || ' ' || coalesce(person_name, '') || ' ' ||
+                          coalesce(person_role, '') || ' ' || coalesce(summary, '') || ' ' ||
+                          coalesce(evidence_quote, ''))
+                      ) stored,
+
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now()
+);
+-- Live Feed: newest first, DNC hidden
+create index leads_feed_idx on public.leads (created_at desc) where not is_dnc;
+create index leads_icp_feed_idx on public.leads (icp_id, created_at desc) where not is_dnc;
+create index leads_tier_feed_idx on public.leads (score_tier, created_at desc) where not is_dnc;
+create index leads_score_idx on public.leads (lead_score desc);
+create index leads_status_idx on public.leads (status, updated_at desc);
+create index leads_owner_idx on public.leads (owner_id, status);
+create index leads_company_idx on public.leads (company_id);
+create index leads_country_idx on public.leads (country);
+create index leads_search_idx on public.leads using gin (search);
+create index leads_channels_idx on public.leads using gin (channels);
+create index leads_sample_idx on public.leads (is_sample) where is_sample;
+
+-- ---------------------------------------------------------------------
+-- Activity log (immutable). Notes are events of type 'note'.
+-- ---------------------------------------------------------------------
+create table public.lead_events (
+  id          bigint generated always as identity primary key,
+  lead_id     uuid not null references public.leads (id) on delete cascade,
+  actor_id    uuid references public.team_members (id) on delete set null,  -- null = system
+  type        text not null check (type ~ '^[a-z_]+$'),
+  from_value  text,
+  to_value    text,
+  payload     jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now()
+);
+create index lead_events_lead_idx on public.lead_events (lead_id, created_at desc);
+create index lead_events_actor_idx on public.lead_events (actor_id, created_at desc);
+create index lead_events_type_idx on public.lead_events (type, created_at desc);
+
+-- ---------------------------------------------------------------------
+-- Tasks & follow-ups
+-- ---------------------------------------------------------------------
+create table public.tasks (
+  id            uuid primary key default gen_random_uuid(),
+  lead_id       uuid references public.leads (id) on delete cascade,
+  assignee_id   uuid references public.team_members (id) on delete set null,
+  created_by    uuid references public.team_members (id) on delete set null,
+  kind          text not null default 'follow_up'
+                  check (kind in ('follow_up', 'call', 'email', 'linkedin', 'whatsapp', 'research', 'other')),
+  title         text not null check (length(title) between 1 and 200),
+  notes         text,
+  due_at        timestamptz not null,
+  status        public.task_status not null default 'open',
+  completed_at  timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index tasks_assignee_due_idx on public.tasks (assignee_id, status, due_at);
+create index tasks_lead_idx on public.tasks (lead_id);
+
+-- ---------------------------------------------------------------------
+-- AI outreach drafts
+-- ---------------------------------------------------------------------
+create table public.outreach_drafts (
+  id          uuid primary key default gen_random_uuid(),
+  lead_id     uuid not null references public.leads (id) on delete cascade,
+  channel     text not null check (channel in (
+                'linkedin_note', 'linkedin_followup_1', 'linkedin_followup_2', 'linkedin_followup_3',
+                'email', 'email_followup_1', 'email_followup_2', 'whatsapp', 'call_opener')),
+  tone        text not null default 'friendly',
+  subject     text,
+  body        text not null,
+  model       text,
+  is_edited   boolean not null default false,
+  created_by  uuid references public.team_members (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index outreach_drafts_lead_idx on public.outreach_drafts (lead_id, channel, created_at desc);
+
+-- ---------------------------------------------------------------------
+-- Compliance: global Do-Not-Contact list
+-- ---------------------------------------------------------------------
+create table public.dnc_list (
+  id          uuid primary key default gen_random_uuid(),
+  kind        public.dnc_kind not null,
+  value       text not null,   -- normalised: lowercase email/domain, digits-only phone with country code
+  reason      text,
+  added_by    uuid references public.team_members (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  unique (kind, value)
+);
+
+-- ---------------------------------------------------------------------
+-- Settings (key/value JSON; secrets stay in env vars, never here)
+-- ---------------------------------------------------------------------
+create table public.settings (
+  key          text primary key check (key ~ '^[a-z0-9_.]+$'),
+  value        jsonb not null,
+  description  text,
+  updated_by   uuid references public.team_members (id) on delete set null,
+  updated_at   timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------
+-- AI usage + cost tracking (budget cap)
+-- ---------------------------------------------------------------------
+create table public.ai_usage (
+  id                  bigint generated always as identity primary key,
+  created_at          timestamptz not null default now(),
+  model               text not null,
+  purpose             text not null check (purpose in ('classify', 'enrich', 'draft', 'other')),
+  input_tokens        integer not null default 0,
+  output_tokens       integer not null default 0,
+  cache_read_tokens   integer not null default 0,
+  cache_write_tokens  integer not null default 0,
+  cost_usd            numeric(12, 6) not null default 0,
+  raw_signal_id       uuid references public.raw_signals (id) on delete set null,
+  lead_id             uuid references public.leads (id) on delete set null,
+  actor_id            uuid references public.team_members (id) on delete set null
+);
+create index ai_usage_created_idx on public.ai_usage (created_at desc);
+
+create view public.ai_usage_monthly
+with (security_invoker = true) as
+select
+  date_trunc('month', created_at)::date as month,
+  model,
+  purpose,
+  count(*)::integer                      as calls,
+  sum(input_tokens)::bigint              as input_tokens,
+  sum(output_tokens)::bigint             as output_tokens,
+  sum(cost_usd)::numeric(12, 4)          as cost_usd
+from public.ai_usage
+group by 1, 2, 3;
+
+-- ---------------------------------------------------------------------
+-- updated_at triggers
+-- ---------------------------------------------------------------------
+create trigger set_updated_at before update on public.team_members    for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.icps            for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.sources         for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.companies       for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.contacts        for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.leads           for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.tasks           for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.outreach_drafts for each row execute function public.set_updated_at();
+create trigger set_updated_at before update on public.settings        for each row execute function public.set_updated_at();
+
+-- >>> migrations/20261208000002_security.sql
+-- =====================================================================
+-- Row Level Security
+-- Roles: admin (everything), manager (team + config), sdr (work leads).
+-- The browser only ever uses the anon key + the user's JWT; collectors and
+-- the AI pipeline use the service-role key on the server (bypasses RLS).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Role helpers. SECURITY DEFINER so policies can read team_members
+-- without recursing into team_members' own policies.
+-- ---------------------------------------------------------------------
+create or replace function public.my_role()
+returns public.app_role
+language sql stable security definer
+set search_path = ''
+as $$
+  select tm.role from public.team_members tm where tm.id = auth.uid() and tm.is_active
+$$;
+
+create or replace function public.is_team_member()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.team_members tm where tm.id = auth.uid() and tm.is_active)
+$$;
+
+create or replace function public.is_manager()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(public.my_role() in ('admin', 'manager'), false)
+$$;
+
+create or replace function public.is_admin()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(public.my_role() = 'admin', false)
+$$;
+
+-- ---------------------------------------------------------------------
+-- Enable RLS everywhere. Anonymous visitors get nothing.
+-- ---------------------------------------------------------------------
+alter table public.team_members    enable row level security;
+alter table public.team_invites    enable row level security;
+alter table public.icps            enable row level security;
+alter table public.sources         enable row level security;
+alter table public.source_runs     enable row level security;
+alter table public.raw_signals     enable row level security;
+alter table public.companies       enable row level security;
+alter table public.contacts        enable row level security;
+alter table public.leads           enable row level security;
+alter table public.lead_events     enable row level security;
+alter table public.tasks           enable row level security;
+alter table public.outreach_drafts enable row level security;
+alter table public.dnc_list        enable row level security;
+alter table public.settings        enable row level security;
+alter table public.ai_usage        enable row level security;
+
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+
+-- team_members ---------------------------------------------------------
+create policy "team can read team" on public.team_members
+  for select to authenticated using ((select public.is_team_member()));
+create policy "self or admin can update member" on public.team_members
+  for update to authenticated
+  using (id = (select auth.uid()) or (select public.is_admin()))
+  with check (id = (select auth.uid()) or (select public.is_admin()));
+create policy "admin can remove member" on public.team_members
+  for delete to authenticated using ((select public.is_admin()));
+
+-- team_invites ---------------------------------------------------------
+create policy "admin manages invites" on public.team_invites
+  for all to authenticated
+  using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- icps -----------------------------------------------------------------
+create policy "team can read icps" on public.icps
+  for select to authenticated using ((select public.is_team_member()));
+create policy "managers manage icps" on public.icps
+  for all to authenticated
+  using ((select public.is_manager())) with check ((select public.is_manager()));
+
+-- sources / source_runs -------------------------------------------------
+create policy "team can read sources" on public.sources
+  for select to authenticated using ((select public.is_team_member()));
+create policy "managers manage sources" on public.sources
+  for all to authenticated
+  using ((select public.is_manager())) with check ((select public.is_manager()));
+create policy "team can read source runs" on public.source_runs
+  for select to authenticated using ((select public.is_team_member()));
+
+-- raw_signals ------------------------------------------------------------
+create policy "team can read signals" on public.raw_signals
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team can capture manual signals" on public.raw_signals
+  for insert to authenticated
+  with check (
+    (select public.is_team_member())
+    and captured_by = (select auth.uid())
+    and source_kind = 'manual'
+    and status = 'pending'
+  );
+create policy "managers manage signals" on public.raw_signals
+  for update to authenticated
+  using ((select public.is_manager())) with check ((select public.is_manager()));
+create policy "managers delete signals" on public.raw_signals
+  for delete to authenticated using ((select public.is_manager()));
+
+-- companies / contacts ----------------------------------------------------
+create policy "team can read companies" on public.companies
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team can add companies" on public.companies
+  for insert to authenticated with check ((select public.is_team_member()));
+create policy "team can edit companies" on public.companies
+  for update to authenticated
+  using ((select public.is_team_member())) with check ((select public.is_team_member()));
+create policy "managers delete companies" on public.companies
+  for delete to authenticated using ((select public.is_manager()));
+
+create policy "team can read contacts" on public.contacts
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team can add contacts" on public.contacts
+  for insert to authenticated with check ((select public.is_team_member()));
+create policy "team can edit contacts" on public.contacts
+  for update to authenticated
+  using ((select public.is_team_member())) with check ((select public.is_team_member()));
+create policy "managers delete contacts" on public.contacts
+  for delete to authenticated using ((select public.is_manager()));
+
+-- leads -------------------------------------------------------------------
+-- Everyone on the team sees every lead except Do-Not-Contact ones (managers still see those).
+create policy "team can read leads" on public.leads
+  for select to authenticated
+  using ((select public.is_team_member()) and (not is_dnc or (select public.is_manager())));
+create policy "managers add leads" on public.leads
+  for insert to authenticated with check ((select public.is_manager()));
+-- SDRs may work unowned leads or their own; they may claim (owner := self) or release (owner := null),
+-- but never hand a lead to somebody else. Managers can do anything.
+create policy "work own or unowned leads" on public.leads
+  for update to authenticated
+  using (
+    (select public.is_manager())
+    or ((select public.is_team_member()) and (owner_id is null or owner_id = (select auth.uid())))
+  )
+  with check (
+    (select public.is_manager())
+    or ((select public.is_team_member()) and (owner_id is null or owner_id = (select auth.uid())))
+  );
+create policy "admin deletes leads" on public.leads
+  for delete to authenticated using ((select public.is_admin()));
+
+-- lead_events (append-only audit trail) -----------------------------------
+create policy "team can read events" on public.lead_events
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team logs own events" on public.lead_events
+  for insert to authenticated
+  with check ((select public.is_team_member()) and actor_id = (select auth.uid()));
+
+-- tasks ---------------------------------------------------------------------
+create policy "team can read tasks" on public.tasks
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team creates tasks" on public.tasks
+  for insert to authenticated
+  with check ((select public.is_team_member()) and created_by = (select auth.uid()));
+create policy "assignee, creator or manager updates task" on public.tasks
+  for update to authenticated
+  using (
+    (select public.is_manager())
+    or ((select public.is_team_member()) and (assignee_id = (select auth.uid()) or created_by = (select auth.uid())))
+  )
+  with check ((select public.is_team_member()));
+create policy "creator or manager deletes task" on public.tasks
+  for delete to authenticated
+  using ((select public.is_manager()) or created_by = (select auth.uid()));
+
+-- outreach_drafts -------------------------------------------------------------
+create policy "team can read drafts" on public.outreach_drafts
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team creates drafts" on public.outreach_drafts
+  for insert to authenticated
+  with check ((select public.is_team_member()) and created_by = (select auth.uid()));
+create policy "author or manager edits draft" on public.outreach_drafts
+  for update to authenticated
+  using ((select public.is_manager()) or created_by = (select auth.uid()))
+  with check ((select public.is_team_member()));
+create policy "author or manager deletes draft" on public.outreach_drafts
+  for delete to authenticated
+  using ((select public.is_manager()) or created_by = (select auth.uid()));
+
+-- dnc_list: anyone on the team can add (compliance first); managers remove -------
+create policy "team can read dnc" on public.dnc_list
+  for select to authenticated using ((select public.is_team_member()));
+create policy "team adds dnc" on public.dnc_list
+  for insert to authenticated
+  with check ((select public.is_team_member()) and added_by = (select auth.uid()));
+create policy "managers remove dnc" on public.dnc_list
+  for delete to authenticated using ((select public.is_manager()));
+
+-- settings ------------------------------------------------------------------
+create policy "team can read settings" on public.settings
+  for select to authenticated using ((select public.is_team_member()));
+create policy "admin writes settings" on public.settings
+  for all to authenticated
+  using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- ai_usage ------------------------------------------------------------------
+create policy "managers read ai usage" on public.ai_usage
+  for select to authenticated using ((select public.is_manager()));
+
+-- >>> migrations/20261208000003_automation.sql
+-- =====================================================================
+-- Automation: invite-only sign-up, lead activity log, lead guard rails,
+-- team-member guard rails, Realtime publication.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Invite-only sign-up. Supabase creates the auth user when a magic link
+-- is requested; if the email was not invited we abort that insert, so
+-- strangers can never get a session.
+-- ---------------------------------------------------------------------
+create or replace function public.handle_new_auth_user()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  invite public.team_invites%rowtype;
+begin
+  select * into invite from public.team_invites where email = lower(new.email);
+  if not found then
+    raise exception 'MADVERT_NOT_INVITED: % is not on the team invite list', new.email
+      using errcode = 'P0001';
+  end if;
+
+  insert into public.team_members (id, email, full_name, role)
+  values (
+    new.id,
+    lower(new.email),
+    coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), initcap(split_part(new.email, '@', 1))),
+    invite.role
+  )
+  on conflict (id) do nothing;
+
+  update public.team_invites set accepted_at = now() where email = invite.email;
+  return new;
+end;
+$$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_auth_user();
+
+-- ---------------------------------------------------------------------
+-- Team member guard: non-admins may only edit their own name/avatar/last_seen.
+-- ---------------------------------------------------------------------
+create or replace function public.guard_team_member_update()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  -- auth.uid() is null for the service role and SQL editor: trusted.
+  if auth.uid() is not null and not public.is_admin() then
+    if new.role is distinct from old.role
+       or new.is_active is distinct from old.is_active
+       or new.email is distinct from old.email
+       or new.icp_ids is distinct from old.icp_ids
+       or new.daily_limits is distinct from old.daily_limits then
+      raise exception 'Only an admin can change role, status, email, ICP coverage or limits'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger guard_team_member_update
+  before update on public.team_members
+  for each row execute function public.guard_team_member_update();
+
+-- ---------------------------------------------------------------------
+-- Lead guard: locking + automatic ownership + touch timestamps.
+--  * A rep cannot change a lead another rep has locked (managers can).
+--  * The first rep to move a lead through the pipeline becomes its owner,
+--    so two reps never contact the same company.
+--  * first_touch_at / last_activity_at are maintained for analytics.
+-- ---------------------------------------------------------------------
+create or replace function public.guard_lead_update()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is not null and not public.is_manager() then
+    if old.locked_by is not null and old.locked_by <> uid
+       and old.locked_until is not null and old.locked_until > now() then
+      raise exception 'Lead is locked by another rep until %', old.locked_until
+        using errcode = '42501';
+    end if;
+    if new.locked_by is distinct from old.locked_by
+       and new.locked_by is not null and new.locked_by <> uid then
+      raise exception 'You can only lock a lead for yourself' using errcode = '42501';
+    end if;
+  end if;
+
+  if new.status is distinct from old.status then
+    new.last_activity_at := now();
+    if new.owner_id is null and uid is not null and new.status <> 'new' then
+      new.owner_id := uid;
+    end if;
+    if old.first_touch_at is null
+       and new.status in ('contacted', 'connected', 'replied', 'meeting_booked', 'proposal', 'won') then
+      new.first_touch_at := now();
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger guard_lead_update
+  before update on public.leads
+  for each row execute function public.guard_lead_update();
+
+-- ---------------------------------------------------------------------
+-- Activity log: every lead creation, stage move and (re)assignment.
+-- SECURITY DEFINER so system events (actor = null) can be written.
+-- ---------------------------------------------------------------------
+create or replace function public.log_lead_changes()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if tg_op = 'INSERT' then
+    insert into public.lead_events (lead_id, actor_id, type, to_value, payload)
+    values (new.id, uid, 'created', new.status::text,
+            jsonb_build_object('source_kind', new.source_kind, 'lead_score', new.lead_score,
+                               'score_tier', new.score_tier, 'is_sample', new.is_sample));
+    return new;
+  end if;
+
+  if new.status is distinct from old.status then
+    insert into public.lead_events (lead_id, actor_id, type, from_value, to_value)
+    values (new.id, uid, 'status_changed', old.status::text, new.status::text);
+  end if;
+
+  if new.owner_id is distinct from old.owner_id then
+    insert into public.lead_events (lead_id, actor_id, type, from_value, to_value)
+    values (new.id, uid, case when new.owner_id is null then 'unassigned' else 'assigned' end,
+            old.owner_id::text, new.owner_id::text);
+  end if;
+
+  if new.locked_by is distinct from old.locked_by then
+    insert into public.lead_events (lead_id, actor_id, type, from_value, to_value)
+    values (new.id, uid, case when new.locked_by is null then 'unlocked' else 'locked' end,
+            old.locked_by::text, new.locked_by::text);
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger log_lead_insert
+  after insert on public.leads
+  for each row execute function public.log_lead_changes();
+
+create trigger log_lead_update
+  after update on public.leads
+  for each row execute function public.log_lead_changes();
+
+-- Trigger functions are not meant to be called directly.
+revoke execute on function public.handle_new_auth_user() from public;
+revoke execute on function public.log_lead_changes() from public;
+
+-- ---------------------------------------------------------------------
+-- Realtime: push lead/task/source changes to open dashboards.
+-- Realtime applies the subscriber's RLS policies to every change.
+-- ---------------------------------------------------------------------
+do $$
+declare
+  t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['leads', 'lead_events', 'tasks', 'sources'] loop
+      if not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
+  end if;
+end;
+$$;
+
+-- >>> seed.sql
+-- =====================================================================
+-- Seed data: starting ICPs, source connectors and default settings.
+-- Safe to run more than once (upserts). Everything here is editable
+-- later from Settings in the portal.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- ICPs
+-- ---------------------------------------------------------------------
+insert into public.icps
+  (slug, name, geography, countries, cities, industry_keywords, intent_keywords, negative_keywords, description, color, sort_order)
+values
+(
+  'solar-usa',
+  'Solar — USA',
+  'USA',
+  '{US}',
+  '{}',
+  array['solar', 'solar installer', 'solar installation', 'solar company', 'solar epc', 'residential solar',
+        'commercial solar', 'photovoltaic', 'pv installer', 'solar sales', 'solar panels', 'battery storage'],
+  array['need solar leads', 'solar leads', 'solar appointments', 'facebook ads for solar', 'meta ads for solar',
+        'solar marketing agency', 'lead generation for solar', 'media buyer', 'meta ads manager',
+        'paid social manager', 'lead generation specialist', 'cost per lead', 'leads are too expensive',
+        'bad leads', 'shared leads', 'exclusive solar leads', 'appointment setting', 'recommend an agency'],
+  array['hire me', 'open to work', 'looking for work', 'for hire', 'i am a freelancer', 'my services',
+        'we offer', 'our agency', 'dm me for leads', 'selling leads', 'should i go solar',
+        'quote for my house', 'my roof', 'diy solar', 'homeowner'],
+  'Solar installers, EPCs and solar sales companies in the USA who need more homeowner/commercial leads.',
+  '#e8a400',
+  1
+),
+(
+  'interior-design-uae',
+  'Interior Design — UAE',
+  'Dubai / UAE',
+  '{AE}',
+  array['Dubai', 'Abu Dhabi', 'Sharjah'],
+  array['interior design', 'interior designer', 'interior design firm', 'fit-out', 'fitout', 'fit out',
+        'joinery', 'design studio', 'villa renovation', 'office fit out', 'turnkey interiors'],
+  array['need clients', 'more clients for interior design', 'get more projects', 'marketing for interior design',
+        'instagram ads', 'facebook ads', 'meta ads', 'lead generation', 'agency recommendation',
+        'recommend a marketing agency', 'hiring digital marketing', 'performance marketer',
+        'social media marketing manager'],
+  array['looking for an interior designer', 'need an interior designer for my', 'hire me', 'open to work',
+        'internship', 'student', 'portfolio review', 'we offer', 'our agency', 'freelance designer available'],
+  'Interior design and fit-out firms in Dubai / UAE that want more project enquiries.',
+  '#8b5cf6',
+  2
+),
+(
+  'real-estate-uae',
+  'Real Estate — UAE',
+  'Dubai / UAE',
+  '{AE}',
+  array['Dubai', 'Abu Dhabi', 'Sharjah', 'Ras Al Khaimah'],
+  array['real estate', 'brokerage', 'broker', 'property', 'off-plan', 'off plan', 'developer', 'realtor',
+        'rera', 'real estate agent', 'property management'],
+  array['need real estate leads', 'real estate leads dubai', 'buyer leads', 'off-plan leads',
+        'meta ads for off-plan', 'facebook ads real estate', 'lead generation real estate',
+        'portal leads too expensive', 'property finder leads', 'bayut leads', 'hiring performance marketer',
+        'digital marketing manager real estate'],
+  array['looking to buy', 'looking to rent', 'apartment for rent', 'tenant', 'golden visa', 'hire me',
+        'open to work', 'we offer', 'our agency', 'job seeker'],
+  'Real estate brokerages, agents and developers in Dubai / UAE that need buyer and investor leads.',
+  '#0ea5a4',
+  3
+)
+on conflict (slug) do update set
+  name = excluded.name,
+  geography = excluded.geography,
+  countries = excluded.countries,
+  cities = excluded.cities,
+  industry_keywords = excluded.industry_keywords,
+  intent_keywords = excluded.intent_keywords,
+  negative_keywords = excluded.negative_keywords,
+  description = excluded.description,
+  color = excluded.color,
+  sort_order = excluded.sort_order;
+
+-- ---------------------------------------------------------------------
+-- Source connectors (Phase 2 switches them on once credentials exist)
+-- ---------------------------------------------------------------------
+insert into public.sources (kind, name, is_enabled, run_every_minutes, config) values
+(
+  'reddit', 'Reddit — ICP subreddits', false, 15,
+  jsonb_build_object(
+    'subreddits', jsonb_build_array('solar', 'SolarDIY', 'smallbusiness', 'Entrepreneur', 'PPC', 'FacebookAds',
+                                    'marketing', 'forhire', 'realtors', 'RealEstate', 'dubai', 'UAE', 'InteriorDesign'),
+    'forhire_hiring_only', true,
+    'include_new_posts', true
+  )
+),
+('google_alerts', 'Google Alerts', false, 15, jsonb_build_object('feeds', jsonb_build_array())),
+('rss', 'Custom RSS / Atom feeds', false, 30, jsonb_build_object('feeds', jsonb_build_array())),
+(
+  'ats', 'Public job boards (Greenhouse / Lever / Ashby)', false, 120,
+  jsonb_build_object(
+    'greenhouse', jsonb_build_array(), 'lever', jsonb_build_array(), 'ashby', jsonb_build_array(),
+    'title_keywords', jsonb_build_array('meta ads', 'media buyer', 'paid social', 'performance marketing',
+                                        'lead generation', 'growth marketing', 'facebook ads')
+  )
+),
+(
+  'hackernews', 'Hacker News (Algolia)', false, 60,
+  jsonb_build_object('queries', jsonb_build_array('need leads agency', 'facebook ads agency', 'who is hiring marketing'))
+),
+('x', 'X (Twitter) search — paid API', false, 30, jsonb_build_object('queries', jsonb_build_array(), 'feature_flag', false)),
+('manual', 'Manual capture & bookmarklet', true, 1440, '{}'::jsonb)
+on conflict (kind, name) do nothing;
+
+-- ---------------------------------------------------------------------
+-- Default settings
+-- ---------------------------------------------------------------------
+insert into public.settings (key, value, description) values
+(
+  'scoring',
+  '{"tiers": {"hot": 75, "warm": 50}, "freshness_half_life_hours": 72, "min_freshness": 0.35,
+    "contactability": {"none": 0.55, "per_channel": 0.1, "max": 1.0},
+    "icp_fit": {"exact_geo": 1.0, "unknown_geo": 0.85, "wrong_geo": 0.4}}'::jsonb,
+  'Lead score = intent × freshness × ICP fit × contactability. Tier thresholds are 0–100.'
+),
+(
+  'ai',
+  '{"classify_model": "claude-haiku-5-5", "draft_model": "claude-sonnet-5-5",
+    "monthly_budget_usd": 25, "rules_only_mode": false, "min_intent_score": 55}'::jsonb,
+  'Model names, monthly AI budget cap and rules-only fallback.'
+),
+(
+  'daily_limits',
+  '{"linkedin_requests": 20, "linkedin_messages": 50, "emails": 40, "whatsapp": 30, "calls": 60}'::jsonb,
+  'Per-rep daily outreach limits that keep accounts inside platform limits.'
+),
+(
+  'follow_up',
+  '{"days_after_first_touch": [3, 7]}'::jsonb,
+  'Automatic follow-up task schedule.'
+),
+(
+  'notifications',
+  '{"digest_enabled": true, "digest_hour_local": 8, "digest_timezone": "Asia/Dubai", "digest_top_n": 20,
+    "instant_alert_min_score": 85, "channels": {"email": true, "slack": false, "telegram": false}}'::jsonb,
+  'Morning digest and instant hot-lead alerts.'
+),
+(
+  'brand',
+  '{"name": "Madvert Labs", "tagline": "Digital Marketing & Growth Systems",
+    "voice": "Friendly, direct and specific. Reference their exact post naturally, offer one concrete idea, no hype."}'::jsonb,
+  'Brand name and voice used in AI outreach drafts and PDF reports.'
+)
+on conflict (key) do nothing;
