@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeSupabaseUrl } from "./supabase/keys";
 
 /**
  * Public (browser-safe) configuration. NEXT_PUBLIC_* values are inlined at build time,
@@ -15,7 +16,8 @@ const publicEnvSchema = z.object({
 });
 
 const parsed = publicEnvSchema.safeParse({
-  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || undefined,
+  // Tolerates a pasted ".../rest/v1/" suffix or trailing slash.
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ? normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) : undefined,
   supabaseKey:
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || undefined,
   forceDemo: process.env.NEXT_PUBLIC_DEMO_MODE === "true",
