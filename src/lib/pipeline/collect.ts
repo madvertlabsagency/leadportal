@@ -1,12 +1,17 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { aiSearchConfigSchema } from "@/connectors/ai-search";
 import { PoliteHttp } from "@/connectors/http";
 import { getConnector } from "@/connectors/registry";
-import { ConnectorConfigError, type ConnectorLogEntry, type RawSignal } from "@/connectors/types";
+import { ConnectorConfigError, type ConnectorAi, type ConnectorLogEntry, type RawSignal } from "@/connectors/types";
 import { log } from "@/lib/log";
 import { contentHash, urlHash } from "./normalize";
+import { currentAiMode, loadPipelineContext } from "./process";
+import { AI_MODE_LABEL } from "./settings";
 import { simhashString } from "./simhash";
+import type { IcpRule } from "./types";
+import { createWebSearch, type WebSearchUsage } from "./web-search";
 
 /**
  * Runs the connectors that are due, one at a time, each inside its own time slice.
@@ -19,6 +24,7 @@ const sourceRowSchema = z.object({
   kind: z.string(),
   name: z.string(),
   config: z.record(z.string(), z.unknown()).catch({}),
+  run_every_minutes: z.number().catch(180),
   total_items_found: z.number(),
   consecutive_failures: z.number(),
 });
@@ -32,6 +38,64 @@ export type SourceRunResult = {
   inserted: number;
   error?: string;
 };
+
+/**
+ * Sources the app adds by itself (no SQL needed), e.g. after an update that brings a new connector.
+ * Existing rows are never touched, so people's own settings stay.
+ */
+export const BUILT_IN_SOURCES = [
+  {
+    kind: "ai_search",
+    name: "AI web search",
+    is_enabled: true,
+    run_every_minutes: 180,
+    config: aiSearchConfigSchema.parse({}),
+  },
+];
+
+export async function ensureBuiltInSources(db: SupabaseClient): Promise<void> {
+  const { error } = await db.from("sources").upsert(BUILT_IN_SOURCES, { onConflict: "kind,name", ignoreDuplicates: true });
+  if (error) log.warn("collect.builtin_sources_failed", { error: error.message });
+}
+
+async function recordSearchUsage(db: SupabaseClient, usage: WebSearchUsage) {
+  const { error } = await db.from("ai_usage").insert({
+    model: usage.model,
+    purpose: "other",
+    input_tokens: usage.inputTokens,
+    output_tokens: usage.outputTokens,
+    cache_read_tokens: usage.cacheReadTokens,
+    cache_write_tokens: usage.cacheWriteTokens,
+    cost_usd: Number(usage.costUsd.toFixed(6)),
+  });
+  if (error) log.error("collect.ai_usage_insert_failed", { error: error.message });
+}
+
+/** Claude access for connectors that use AI, or the reason it is unavailable right now. */
+async function aiForConnector(
+  db: SupabaseClient,
+  deadline: number,
+): Promise<{ icps: IcpRule[]; ai: ConnectorAi | null; reason: string | null }> {
+  const ctx = await loadPipelineContext(db);
+  const mode = currentAiMode(ctx);
+  if (mode.mode !== "ai" || !ctx.apiKey) {
+    // No key is a setup problem (the run fails and says so); budget / rules-only just pause the search.
+    return { icps: ctx.icps, ai: null, reason: mode.reason === "no_key" ? null : AI_MODE_LABEL[mode.reason ?? "ai_error"] };
+  }
+  return {
+    icps: ctx.icps,
+    reason: null,
+    ai: {
+      remainingBudgetUsd: Math.max(0, ctx.ai.monthly_budget_usd - ctx.monthSpendUsd),
+      webSearch: createWebSearch({
+        apiKey: ctx.apiKey,
+        model: ctx.ai.classify_model,
+        deadline,
+        onUsage: (usage) => recordSearchUsage(db, usage),
+      }),
+    },
+  };
+}
 
 /** After this many failed runs in a row, a source switches itself off (and says why). */
 export const AUTO_DISABLE_AFTER = 12;
@@ -83,7 +147,17 @@ async function runOne(
     if (missing.length) throw new ConnectorConfigError(`Missing ${missing.join(", ")} (see README)`);
 
     const http = new PoliteHttp({ deadline });
-    const signals = await connector.fetch(config.data, { http, now: new Date(), log: addLog, env: process.env });
+    const aiAccess = connector.usesAi ? await aiForConnector(db, deadline) : null;
+    const signals = await connector.fetch(config.data, {
+      http,
+      now: new Date(),
+      log: addLog,
+      env: process.env,
+      icps: aiAccess?.icps,
+      ai: aiAccess?.ai ?? null,
+      aiUnavailableReason: aiAccess?.reason ?? null,
+      runEveryMinutes: source.run_every_minutes,
+    });
     fetched = signals.length;
 
     // One row per canonical URL; the unique url_hash makes re-runs idempotent.
@@ -143,7 +217,15 @@ async function runOne(
  */
 export async function collectDueSources(
   db: SupabaseClient,
-  options: { deadline: number; sourceId?: string; perSourceMs?: number; maxSources?: number },
+  options: {
+    /** No new source starts after this. */
+    deadline: number;
+    /** No run may go past this (defaults to deadline). Lets one slow connector, like AI search, use more of the tick. */
+    hardDeadline?: number;
+    sourceId?: string;
+    perSourceMs?: number;
+    maxSources?: number;
+  },
 ): Promise<SourceRunResult[]> {
   const results: SourceRunResult[] = [];
   const perSource = options.perSourceMs ?? 25_000;
@@ -155,7 +237,9 @@ export async function collectDueSources(
     const rows = z.array(sourceRowSchema).parse(claimed.data ?? []);
     if (rows.length === 0) break;
     const source = rows[0];
-    results.push(await runOne(db, source, Math.min(options.deadline - 5_000, Date.now() + perSource)));
+    const budget = getConnector(source.kind)?.timeBudgetMs ?? perSource;
+    const end = Math.max(options.deadline, options.hardDeadline ?? options.deadline) - 5_000;
+    results.push(await runOne(db, source, Math.min(end, Date.now() + budget)));
     if (options.sourceId) break;
   }
   return results;

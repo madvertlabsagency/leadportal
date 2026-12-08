@@ -32,6 +32,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   hackernews: "Hacker News",
   x: "X",
   manual: "Manual capture",
+  ai_search: "AI web search",
 };
 
 export function sourceLabel(kind: string): string {

@@ -17,6 +17,9 @@ export const AI_PRICING_PER_MTOK: Record<string, { input: number; output: number
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 
+/** Claude's web search tool: $10 per 1,000 searches, on top of tokens. */
+export { USD_PER_WEB_SEARCH as WEB_SEARCH_USD_PER_SEARCH } from "@/lib/sources/cost";
+
 export function estimateCostUsd(model: string, inputTokens: number, outputTokens: number): number {
   const price = AI_PRICING_PER_MTOK[model];
   if (!price) return 0;

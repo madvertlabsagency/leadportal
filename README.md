@@ -255,15 +255,18 @@ To add a new ICP, insert a new row: copy an existing one and change the values.
 
 ## 6. Collect leads automatically (Phase 2)
 
-From Phase 2 the portal finds posts by itself. Every few minutes it reads your
-sources. It removes duplicates, screens each post with keyword rules, and has Claude
+From Phase 2 the portal finds posts by itself. Its main source is an **AI web search
+agent**: Claude searches the internet for fresh posts where businesses in your ICPs ask
+for leads, an agency or a media buyer. It needs no setup beyond your Anthropic key. Google
+Alerts and RSS feeds are optional extra sources. Every few minutes the portal checks
+which sources are due. It removes duplicates, screens each post with keyword rules, and has Claude
 (AI) decide whether it is a real business that needs leads, ads or an agency. Good
 fits appear in the Live Feed as scored leads. Each rejected post keeps the reason it
 was rejected.
 
 ```
 Sources ──► duplicate check ──► keyword screen ──► AI check (Claude) ──► score ──► Live Feed
- Google Alerts · RSS · Reddit · Capture         (free rules if no key)
+ AI web search · Google Alerts · RSS · Capture   (free rules if no key)
 ```
 
 Do these steps once, in order. They take about 15 minutes.
@@ -314,12 +317,21 @@ schedule, using a secret token it keeps in Supabase Vault. There is nothing to c
 Each source still runs only as often as its own **Check every** setting. The panel
 shows when the last automatic run happened.
 
+**AI web search starts with it.** Every 3 hours it takes the next ICP in turn (Solar USA,
+then Interior Design UAE, then Real Estate UAE) and runs up to 3 web searches for fresh
+posts from the last 7 days. It keeps only links the search really returned, uses the
+exact text the search quoted from the page as evidence, and never uses LinkedIn,
+Facebook, Instagram, Upwork, X or Reddit. Each find then goes through the normal
+duplicate and AI checks. To try it straight away, use **Source health → AI web search
+→ Run now**. To change how often it runs, how many searches, which ICPs or an extra
+direction ("focus on Texas"), use **Edit**, which also shows the monthly cost.
+
 *Optional:* to run collection from somewhere else (Vercel Cron, an uptime monitor),
 add a long random `CRON_SECRET` in Vercel. Then call
 `https://YOUR-ADDRESS/api/cron/tick` with the header
 `Authorization: Bearer YOUR-CRON_SECRET`.
 
-### 6.4 Add Google Alerts feeds (best free source)
+### 6.4 Add Google Alerts feeds (optional, free)
 
 1. Go to <https://www.google.com/alerts> and type a phrase in quotes, for example
    `"need solar leads"`.
@@ -380,8 +392,10 @@ Only capture public business posts. Never paste private messages or personal det
    expensive. Looking for a Meta ads agency to run Facebook ads for solar. Any
    recommendations?"* Click **Check & save**. You should see **New lead saved**, and
    the lead appears in the Live Feed in a second or two.
-2. **Collectors:** go to **Source health → Google Alerts → Run now**. A new line
-   appears under **Recent runs**. Click it to see the log.
+2. **AI web search:** go to **Source health → AI web search → Run now**. It takes up
+   to a minute. A new line appears under **Recent runs**: click it to see which ICP was
+   searched and how many possible leads were found. They show up in the Live Feed once
+   checked, usually within one or two runs.
 3. **Automatic:** after 10–20 minutes, **Automatic collection** shows
    "Last run … ago".
 
@@ -389,6 +403,7 @@ Only capture public business posts. Never paste private messages or personal det
 
 | Source | Status | Terms |
 | --- | --- | --- |
+| AI web search | ✅ On | Anthropic's official web search tool for Claude. The portal fetches nothing itself. Forbidden platforms and Reddit are excluded. |
 | Google Alerts | ✅ On | Google offers RSS delivery for Alerts ([how-to](https://zapier.com/blog/track-google-alerts-in-any-app/)). The portal still checks `robots.txt` on every request. |
 | RSS / Atom feeds | ✅ On | Public feeds, published for automated readers. `robots.txt` is checked. |
 | Manual capture | ✅ On | A person saves a post they are reading. No automated access. |
@@ -477,7 +492,7 @@ You will:
 | Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 7) |
 | GitHub Actions | $0 |
 | Email (Resend free tier) | $0 at team scale |
-| Anthropic API | The only paid item. Checking one post with Claude Haiku costs about **$0.0003–0.0006**. Only posts that pass the free keyword screen reach the AI, so 10,000 posts a month costs roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
+| Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
 
 ---

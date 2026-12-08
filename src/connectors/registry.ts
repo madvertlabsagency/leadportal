@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiSearchConnector } from "./ai-search";
 import { googleAlertsConnector } from "./google-alerts";
 import { redditConnector } from "./reddit";
 import { rssConnector } from "./rss";
@@ -16,7 +17,7 @@ export const manualConnector: Connector<Record<string, never>> = {
   fetch: async () => [],
 };
 
-const CONNECTORS = [rssConnector, googleAlertsConnector, redditConnector, manualConnector] as Connector<unknown>[];
+const CONNECTORS = [aiSearchConnector, rssConnector, googleAlertsConnector, redditConnector, manualConnector] as Connector<unknown>[];
 
 const BY_KIND = new Map(CONNECTORS.map((c) => [c.kind, c]));
 
@@ -52,8 +53,8 @@ export const UNAVAILABLE_SOURCES: Record<string, ConnectorInfo> = {
 export function connectorInfo(kind: string): (ConnectorInfo & { available: boolean }) | null {
   const c = getConnector(kind);
   if (c) {
-    const { kind: k, label, description, compliance, requiredEnv, scheduled } = c;
-    return { kind: k, label, description, compliance, requiredEnv, scheduled, available: true };
+    const { kind: k, label, description, compliance, requiredEnv, scheduled, usesAi, timeBudgetMs } = c;
+    return { kind: k, label, description, compliance, requiredEnv, scheduled, usesAi, timeBudgetMs, available: true };
   }
   const u = UNAVAILABLE_SOURCES[kind];
   return u ? { ...u, available: false } : null;

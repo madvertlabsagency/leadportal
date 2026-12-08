@@ -33,6 +33,7 @@ import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useNow } from "@/lib/feed/use-now";
+import { aiSearchMonthlyCostUsd } from "@/lib/sources/cost";
 import { timeAgo } from "@/lib/leads/format";
 import type { RunView, SourcesData, SourceView } from "@/lib/sources/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -308,6 +309,11 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         {feeds !== null ? <Badge variant="outline">{feeds} feed{feeds === 1 ? "" : "s"}</Badge> : null}
         {subs !== null ? <Badge variant="outline">{subs} subreddits</Badge> : null}
+        {source.kind === "ai_search" ? (
+          <Badge variant="outline" data-testid="ai-search-estimate">
+            ≈ ${aiSearchMonthlyCostUsd(Number(source.config.searches_per_run ?? 3) || 3, source.runEveryMinutes).toFixed(0)}/month
+          </Badge>
+        ) : null}
         {source.scheduled && source.available ? (
           <Badge variant="outline">
             <Clock /> every {source.runEveryMinutes < 60 ? `${source.runEveryMinutes} min` : `${source.runEveryMinutes / 60} h`}

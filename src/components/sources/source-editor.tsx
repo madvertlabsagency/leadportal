@@ -7,12 +7,13 @@ import { testFeed, updateSourceConfig, type FeedTestResult } from "@/app/(portal
 import { copyText, Field, inputClass, TextInput } from "@/components/forms/fields";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { aiSearchMonthlyCostUsd } from "@/lib/sources/cost";
 import type { SourceView } from "@/lib/sources/types";
 import { cn } from "@/lib/utils";
 
 type Feed = { url: string; label: string; icp: string };
 
-const INTERVALS = [15, 30, 60, 120, 240, 720, 1440];
+const INTERVALS = [15, 30, 60, 120, 180, 240, 360, 720, 1440];
 const intervalLabel = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : m < 1440 ? `${m / 60} hours` : "Once a day");
 
 /** Phrases worth turning into Google Alerts, per ICP (copy → google.com/alerts). */
@@ -148,6 +149,14 @@ export function SourceEditor({
     (Array.isArray(source.config.subreddits) ? (source.config.subreddits as string[]) : []).join(", "),
   );
   const [hiringOnly, setHiringOnly] = useState(source.config.forhire_hiring_only !== false);
+  const [searches, setSearches] = useState(Number(source.config.searches_per_run ?? 3) || 3);
+  const [lookback, setLookback] = useState(Number(source.config.lookback_days ?? 7) || 7);
+  const [searchIcps, setSearchIcps] = useState<string[]>(() =>
+    Array.isArray(source.config.icps) ? (source.config.icps as string[]) : [],
+  );
+  const [focus, setFocus] = useState(typeof source.config.focus === "string" ? source.config.focus : "");
+  const isAiSearch = source.kind === "ai_search";
+  const intervals = isAiSearch ? INTERVALS.filter((m) => m >= 60) : INTERVALS;
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
   const isFeeds = source.kind === "rss" || source.kind === "google_alerts";
@@ -168,6 +177,8 @@ export function SourceEditor({
           .filter(Boolean),
         forhire_hiring_only: hiringOnly,
       };
+    } else if (isAiSearch) {
+      config = { searches_per_run: searches, lookback_days: lookback, icps: searchIcps, focus: focus.trim() };
     }
     setError(null);
     startSave(async () => {
@@ -259,15 +270,73 @@ export function SourceEditor({
         </div>
       ) : null}
 
+      {isAiSearch ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Searches per run" htmlFor="ai-searches" hint="Each search costs $0.01.">
+              <select id="ai-searches" className={inputClass} value={searches} onChange={(e) => setSearches(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? "search" : "searches"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Only posts from the last" htmlFor="ai-lookback">
+              <select id="ai-lookback" className={inputClass} value={lookback} onChange={(e) => setLookback(Number(e.target.value))}>
+                {[3, 7, 14, 30].map((d) => (
+                  <option key={d} value={d}>
+                    {d} days
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-[13px] font-medium">ICPs to search for</legend>
+            <p className="text-[12.5px] text-subtle-foreground">Each run covers one ICP, taking turns. None ticked = all of them.</p>
+            <div className="flex flex-wrap gap-2">
+              {icps.map((icp) => {
+                const on = searchIcps.includes(icp.slug);
+                return (
+                  <button
+                    key={icp.slug}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSearchIcps((all) => (on ? all.filter((s) => s !== icp.slug) : [...all, icp.slug]))}
+                    className={cn(
+                      "rounded-full px-3 py-1.5 text-[13px] ring-1 transition",
+                      on ? "bg-brand/10 text-brand ring-brand/30" : "bg-white text-muted-foreground ring-border hover:ring-brand/30",
+                    )}
+                  >
+                    {icp.name}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <Field label="Extra direction (optional)" htmlFor="ai-focus" hint="For example: focus on Texas and Florida, or skip franchises.">
+            <TextInput id="ai-focus" value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={300} />
+          </Field>
+        </div>
+      ) : null}
+
       <Field label="Check every" htmlFor="every">
         <select id="every" className={cn(inputClass, "sm:w-56")} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
-          {INTERVALS.map((m) => (
+          {intervals.map((m) => (
             <option key={m} value={m}>
               {intervalLabel(m)}
             </option>
           ))}
         </select>
       </Field>
+
+      {isAiSearch ? (
+        <p className="rounded-xl bg-muted/50 p-3 text-[12.5px] text-muted-foreground" data-testid="ai-search-cost">
+          Estimated cost: about <b className="text-foreground">${aiSearchMonthlyCostUsd(searches, every).toFixed(0)} a month</b> at this setting,
+          plus about $0.0005 per post the AI then checks. It always stops at your monthly AI budget.
+        </p>
+      ) : null}
 
       {error ? (
         <p className="text-[13px] text-hot" role="alert">

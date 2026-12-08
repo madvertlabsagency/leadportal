@@ -228,13 +228,15 @@ interface Connector<Config> {
 
 | Connector | How it reads |
 | --- | --- |
+| `ai-search.ts` | Claude with Anthropic's server-side `web_search` tool. Each run takes one ICP in turn, 1–5 searches, and blocks forbidden platforms and Reddit. A URL is kept only if it appears in the returned search results or citations. The body is the search's own `cited_text`, and Claude's quote is used (flagged `quote_verified: false`) only when there is none. Cost is recorded in `ai_usage` and the monthly budget is respected. The keyword screen is skipped for these results. |
 | `google-alerts.ts` | Google Alerts RSS delivery feeds; Google redirect links unwrapped |
 | `rss.ts` | Any public RSS 2.0 / Atom / RDF feed (`fast-xml-parser`, DOCTYPE stripped, so no XXE) |
 | `reddit.ts` | Official OAuth Data API (`client_credentials`), Reddit's required User-Agent format, stops when `x-ratelimit-remaining` runs low. Needs an approved app. |
 | manual | `/capture` page and bookmarklet, so a person submits what they are reading |
 
-Connectors never call `fetch` directly. `PoliteHttp` (`http.ts`) is their only way
-onto the network, and it:
+Connectors that read pages never call `fetch` directly; AI web search makes no page
+requests at all, because the search runs on Anthropic's servers. `PoliteHttp`
+(`http.ts`) is the only way onto the network, and it:
 
 - sends `User-Agent: MadvertLabsLeadPortal/1.0 (+https://<site>/bot)`; `/bot` is a
   public page explaining the bot and how to block it;

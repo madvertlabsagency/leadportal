@@ -21,6 +21,16 @@ test.describe("Source health (demo mode)", () => {
     // Paid / not-built sources are shown but can't be switched on.
     await expect(page.locator('[data-testid="source-card"][data-kind="x"]')).toContainText("Not built yet");
 
+    // The AI web search agent is listed first, with its monthly cost estimate.
+    const ai = page.locator('[data-testid="source-card"][data-kind="ai_search"]');
+    await expect(cards.first()).toHaveAttribute("data-kind", "ai_search");
+    await expect(ai.getByTestId("ai-search-estimate")).toContainText("/month");
+    await ai.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByTestId("ai-search-cost")).toContainText("a month");
+    await page.getByLabel("Searches per run").selectOption("1");
+    await expect(page.getByTestId("ai-search-cost")).toContainText("$5 a month");
+    await page.keyboard.press("Escape");
+
     // Feed settings open in a dialog.
     const rss = page.locator('[data-testid="source-card"][data-kind="rss"]');
     await rss.getByRole("button", { name: "Edit" }).click();

@@ -5,8 +5,9 @@ import { z } from "zod";
 import { connectorInfo } from "@/connectors/registry";
 import { requireMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
+import { ensureBuiltInSources } from "@/lib/pipeline/collect";
 import { AI_MODE_LABEL, chooseAiMode, parseAiSettings } from "@/lib/pipeline/settings";
-import { hasAdminCredentials } from "@/lib/supabase/admin";
+import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { RunView, SchedulerView, SourcesData, SourceView } from "./types";
 
@@ -26,6 +27,9 @@ const sourceRow = z.object({
   consecutive_failures: z.number(),
 });
 
+const SOURCE_COLUMNS =
+  "id, kind, name, config, is_enabled, run_every_minutes, last_run_at, last_success_at, last_status, last_items_found, total_items_found, last_error, consecutive_failures";
+
 const runRow = z.object({
   id: z.number(),
   source_id: z.string(),
@@ -38,7 +42,7 @@ const runRow = z.object({
   log: z.array(z.object({ at: z.string(), level: z.string(), message: z.string() })).catch([]),
 });
 
-const KIND_ORDER = ["google_alerts", "rss", "reddit", "manual", "ats", "hackernews", "x"];
+const KIND_ORDER = ["ai_search", "google_alerts", "rss", "reddit", "manual", "ats", "hackernews", "x"];
 
 function toView(row: z.infer<typeof sourceRow>): SourceView {
   const info = connectorInfo(row.kind);
@@ -79,11 +83,7 @@ export async function loadSources(): Promise<SourcesData> {
   const supabase = await createSupabaseServerClient();
   const canManage = me.role === "admin" || me.role === "manager";
   const [sourcesRes, runsRes, statsRes, spendRes, aiRes, icpRes, schedRes] = await Promise.all([
-    supabase
-      .from("sources")
-      .select(
-        "id, kind, name, config, is_enabled, run_every_minutes, last_run_at, last_success_at, last_status, last_items_found, total_items_found, last_error, consecutive_failures",
-      ),
+    supabase.from("sources").select(SOURCE_COLUMNS),
     supabase
       .from("source_runs")
       .select("id, source_id, started_at, finished_at, status, items_fetched, items_new, error, log")
@@ -97,7 +97,14 @@ export async function loadSources(): Promise<SourcesData> {
   ]);
   if (sourcesRes.error) throw new Error(`Couldn't load sources: ${sourcesRes.error.message}`);
 
-  const sources = z.array(sourceRow).parse(sourcesRes.data ?? []).map(toView).sort(byKind);
+  let rows = sourcesRes.data ?? [];
+  // A new built-in source (e.g. AI web search) appears without anyone running SQL.
+  if (!rows.some((r) => r.kind === "ai_search") && hasAdminCredentials()) {
+    await ensureBuiltInSources(createSupabaseAdminClient());
+    const again = await supabase.from("sources").select(SOURCE_COLUMNS);
+    if (!again.error && again.data) rows = again.data;
+  }
+  const sources = z.array(sourceRow).parse(rows).map(toView).sort(byKind);
   const names = new Map(sources.map((s) => [s.id, s]));
   const runs: RunView[] = z
     .array(runRow)
@@ -240,6 +247,16 @@ function demoSources(role: string): SourcesData {
     };
   };
   const sources = [
+    make("00000000-0000-4000-8000-0000000000a0", "ai_search", "AI web search", {
+      isEnabled: true,
+      runEveryMinutes: 180,
+      lastRunAt: ago(52),
+      lastSuccessAt: ago(52),
+      lastStatus: "ok",
+      lastItemsFound: 4,
+      totalItemsFound: 61,
+      config: { searches_per_run: 3, lookback_days: 7, icps: [], focus: "" },
+    }),
     make("00000000-0000-4000-8000-0000000000a1", "google_alerts", "Google Alerts", {
       isEnabled: true,
       runEveryMinutes: 15,
@@ -279,9 +296,25 @@ function demoSources(role: string): SourcesData {
     make("00000000-0000-4000-8000-0000000000a6", "x", "X (Twitter) search — paid API", {}),
   ];
   const runs: RunView[] = [
-    { id: 3, sourceId: sources[0].id, sourceName: sources[0].label, sourceKind: "google_alerts", startedAt: ago(4), finishedAt: ago(4), status: "ok", itemsFetched: 18, itemsNew: 3, error: null, log: [{ at: ago(4), level: "info", message: "Solar: need leads: 10 items, 2 recent" }] },
-    { id: 2, sourceId: sources[1].id, sourceName: sources[1].label, sourceKind: "rss", startedAt: ago(17), finishedAt: ago(17), status: "error", itemsFetched: 0, itemsNew: 0, error: "robots.txt does not allow automated access", log: [] },
-    { id: 1, sourceId: sources[0].id, sourceName: sources[0].label, sourceKind: "google_alerts", startedAt: ago(19), finishedAt: ago(19), status: "ok", itemsFetched: 15, itemsNew: 1, error: null, log: [] },
+    {
+      id: 4,
+      sourceId: sources[0].id,
+      sourceName: sources[0].label,
+      sourceKind: "ai_search",
+      startedAt: ago(52),
+      finishedAt: ago(52),
+      status: "ok",
+      itemsFetched: 5,
+      itemsNew: 4,
+      error: null,
+      log: [
+        { at: ago(52), level: "info", message: "Searching for Solar — USA (up to 3 searches, last 7 days)" },
+        { at: ago(52), level: "info", message: "3 searches ($0.041): 5 possible leads; dropped 1 not in the search results" },
+      ],
+    },
+    { id: 3, sourceId: sources[1].id, sourceName: sources[1].label, sourceKind: "google_alerts", startedAt: ago(4), finishedAt: ago(4), status: "ok", itemsFetched: 18, itemsNew: 3, error: null, log: [{ at: ago(4), level: "info", message: "Solar: need leads: 10 items, 2 recent" }] },
+    { id: 2, sourceId: sources[2].id, sourceName: sources[2].label, sourceKind: "rss", startedAt: ago(17), finishedAt: ago(17), status: "error", itemsFetched: 0, itemsNew: 0, error: "robots.txt does not allow automated access", log: [] },
+    { id: 1, sourceId: sources[1].id, sourceName: sources[1].label, sourceKind: "google_alerts", startedAt: ago(19), finishedAt: ago(19), status: "ok", itemsFetched: 15, itemsNew: 1, error: null, log: [] },
   ];
   const canManage = role === "admin" || role === "manager";
   return {

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { IcpRule } from "@/lib/pipeline/types";
 import type { PoliteHttp } from "./http";
 
 /**
@@ -26,11 +27,46 @@ export type ConnectorLogEntry = {
   message: string;
 };
 
+/** One Claude web search conversation, normalised so connectors never touch SDK types. */
+export type WebSearchRequest = {
+  system: string;
+  prompt: string;
+  maxSearches: number;
+  blockedDomains: string[];
+  /** ISO country code to bias results towards (approximate user location). */
+  country: string | null;
+};
+
+export type WebSearchBlock =
+  | { type: "text"; text: string; citations: { url: string; title: string | null; citedText: string }[] }
+  | { type: "results"; results: { url: string; title: string; pageAge: string | null }[] };
+
+export type WebSearchResponse = {
+  blocks: WebSearchBlock[];
+  searches: number;
+  costUsd: number;
+  stopReason: string | null;
+};
+
+export type ConnectorAi = {
+  webSearch(request: WebSearchRequest): Promise<WebSearchResponse>;
+  /** Monthly AI budget left, in USD. */
+  remainingBudgetUsd: number;
+};
+
 export type ConnectorContext = {
   http: PoliteHttp;
   now: Date;
   log: (level: ConnectorLogEntry["level"], message: string) => void;
   env: Record<string, string | undefined>;
+  /** Active ICPs; given to connectors that search on the ICPs' behalf (usesAi). */
+  icps?: IcpRule[];
+  /** Claude, when the connector usesAi and AI is available (key set, budget left, not rules-only). */
+  ai?: ConnectorAi | null;
+  /** Why ai is missing, in words for the run log. */
+  aiUnavailableReason?: string | null;
+  /** The source's own schedule, for connectors that rotate work across runs. */
+  runEveryMinutes?: number;
 };
 
 /** A configuration problem the user must fix (missing credentials, bad feed URL…). */
@@ -51,6 +87,10 @@ export type ConnectorInfo = {
   requiredEnv?: string[];
   /** false for manual capture (it never runs on a schedule). */
   scheduled: boolean;
+  /** Calls Claude (gets ctx.ai and ctx.icps); its spend counts towards the monthly AI budget. */
+  usesAi?: boolean;
+  /** Longest a single run may take, if more than the default 25 s. */
+  timeBudgetMs?: number;
 };
 
 export interface Connector<Config = unknown> extends ConnectorInfo {

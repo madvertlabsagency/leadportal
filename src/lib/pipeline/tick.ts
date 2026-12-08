@@ -1,7 +1,7 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
-import { collectDueSources, type SourceRunResult } from "./collect";
+import { collectDueSources, ensureBuiltInSources, type SourceRunResult } from "./collect";
 import { currentAiMode, loadPipelineContext, processSignals, type SignalOutcome } from "./process";
 import { AI_MODE_LABEL } from "./settings";
 
@@ -25,8 +25,10 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
   const deadline = started + (options.budgetMs ?? 50_000);
   const db = createSupabaseAdminClient();
 
+  await ensureBuiltInSources(db);
   const sources = await collectDueSources(db, {
     deadline: started + Math.round((deadline - started) * 0.6),
+    hardDeadline: deadline - 3_000,
     sourceId: options.sourceId,
   });
 

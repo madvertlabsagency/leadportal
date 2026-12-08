@@ -195,6 +195,8 @@ export async function processOne(
   options: { force?: boolean } = {},
 ): Promise<SignalOutcome> {
   const isManual = signal.source_kind === "manual";
+  // People's captures and AI web search results were already chosen as likely intent: skip the keyword screen.
+  const preScreened = isManual || signal.source_kind === "ai_search";
 
   // 1. Dedupe against earlier signals (same text or near-identical SimHash).
   const similar = await db.rpc("find_similar_signal", { p_signal_id: signal.id });
@@ -216,7 +218,7 @@ export async function processOne(
     icps: ctx.icps,
     icpHint: typeof signal.raw.icp_hint === "string" ? signal.raw.icp_hint : null,
   });
-  if (!pre.pass && !isManual && !options.force) {
+  if (!pre.pass && !preScreened && !options.force) {
     await finishSignal(db, signal.id, {
       status: "rejected",
       rejection_reason: pre.reason,

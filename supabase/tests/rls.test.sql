@@ -24,7 +24,7 @@ begin
   assert (select role from public.team_members where email = 'sdr1@madvert.test') = 'sdr', 'sdr role from invite';
   assert (select count(*) from public.team_invites where accepted_at is not null) = 4, 'invites marked accepted';
   assert (select count(*) from public.icps) = 3, 'three seeded ICPs';
-  assert (select count(*) from public.sources) = 7, 'seven seeded sources';
+  assert (select count(*) from public.sources) = 8, 'eight seeded sources';
   assert (select count(*) from public.settings) = 6, 'six seeded settings';
   assert exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'leads'),
     'leads are published to Realtime';
