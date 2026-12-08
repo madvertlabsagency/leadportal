@@ -18,7 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   disableAutomaticCollection,
@@ -222,8 +222,8 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
   const [showRules, setShowRules] = useState(false);
   const [toggling, startToggle] = useTransition();
   const [running, startRun] = useTransition();
-  const [enabled, setEnabled] = useState(source.isEnabled);
-  useEffect(() => setEnabled(source.isEnabled), [source.isEnabled]);
+  // Flips instantly; falls back to the saved value by itself if the save fails.
+  const [enabled, setEnabled] = useOptimistic(source.isEnabled);
 
   const canToggle = data.canManage && source.available && source.scheduled && data.mode === "live";
   const feeds = Array.isArray(source.config.feeds) ? source.config.feeds.length : null;
@@ -254,17 +254,14 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
                 aria-label={`${source.label} on/off`}
                 checked={enabled}
                 disabled={!canToggle || toggling}
-                onCheckedChange={(next) => {
-                  setEnabled(next);
+                onCheckedChange={(next) =>
                   startToggle(async () => {
+                    setEnabled(next);
                     const r = await setSourceEnabled({ id: source.id, enabled: next });
                     if (r.ok) toast.success(r.message);
-                    else {
-                      toast.error(r.error);
-                      setEnabled(!next);
-                    }
-                  });
-                }}
+                    else toast.error(r.error);
+                  })
+                }
               />
             </span>
           </Tooltip>
@@ -406,7 +403,7 @@ function FragmentRow({ run, now, open, onToggle }: { run: RunView; now: Date; op
         </td>
         <td className="px-4 py-2.5">
           {run.status === "ok" ? (
-            <span className="text-success">OK{seconds !== null ? ` · ${seconds}s` : ""}</span>
+            <span className="text-success">OK{seconds ? ` · ${seconds}s` : ""}</span>
           ) : run.status === "running" ? (
             <span className="text-brand">Running…</span>
           ) : (
@@ -475,7 +472,7 @@ export function SourcesBoard({ data }: { data: SourcesData }) {
             <p className="font-semibold">One database update is waiting</p>
             <p className="text-muted-foreground">
               Open Supabase → SQL Editor, paste the file <span className="font-mono">supabase/migrations/20261210000001_pipeline.sql</span> and press
-              Run. Collection and AI filtering start working right after (README → Phase 2).
+              Run. Collection and AI filtering start working right after (README → step 6.1).
             </p>
           </div>
         </div>

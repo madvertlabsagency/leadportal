@@ -13,11 +13,11 @@ quoted word for word with a link to the source. It never builds cold lists.
 | Phase | What it delivers | Status |
 | --- | --- | --- |
 | 1 | Project setup, database, sign-in (password or email link), Team page, starting ICPs, Live Feed with realtime | ✅ Done |
-| 2 | Connector framework (Reddit, RSS, Google Alerts, manual capture), AI classification, dedupe | Next |
-| 3 | Enrichment, scoring, full contact row | |
+| 2 | Connectors (Google Alerts, RSS, Reddit, manual capture + bookmarklet), AI classification, dedupe, automatic collection, Source health | ✅ Done |
+| 3 | Enrichment, scoring, full contact row | Next |
 | 4 | Lead detail, AI outreach drafts, pipeline, tasks, assignment | |
 | 5 | Analytics, CSV/XLSX/PDF export, Google Sheets sync, notifications | |
-| 6 | Settings, compliance center, source health, polish, Vercel deploy and scheduled jobs | |
+| 6 | Settings, compliance center, polish, final deploy | |
 
 ---
 
@@ -26,15 +26,16 @@ quoted word for word with a link to the source. It never builds cold lists.
 1. [Try it in 2 minutes (demo mode)](#1-try-it-in-2-minutes-demo-mode)
 2. [Connect your Supabase database](#2-connect-your-supabase-database)
 3. [Watch realtime work with fake leads](#3-watch-realtime-work-with-fake-leads)
-4. [Invite your team](#4-invite-your-team)
+4. [Add your team](#4-add-your-team)
 5. [Edit your ICPs](#5-edit-your-icps)
-6. [Deploy to Vercel](#6-deploy-to-vercel)
-7. [GitHub Actions](#7-github-actions)
-8. [Google service account (Phase 5)](#8-google-service-account-phase-5)
-9. [Running costs](#9-running-costs)
-10. [Data and compliance rules](#10-data-and-compliance-rules)
-11. [Troubleshooting](#11-troubleshooting)
-12. [For developers](#12-for-developers)
+6. [Collect leads automatically (Phase 2)](#6-collect-leads-automatically-phase-2)
+7. [Deploy to Vercel](#7-deploy-to-vercel)
+8. [GitHub Actions](#8-github-actions)
+9. [Google service account (Phase 5)](#9-google-service-account-phase-5)
+10. [Running costs](#10-running-costs)
+11. [Data and compliance rules](#11-data-and-compliance-rules)
+12. [Troubleshooting](#12-troubleshooting)
+13. [For developers](#13-for-developers)
 
 ---
 
@@ -125,7 +126,7 @@ click your name at the bottom of the sidebar.
 
 1. Open **Authentication → URL Configuration**.
    - **Site URL:** `http://localhost:3000` for now. Change it to your live address
-     after you deploy (step 6).
+     after you deploy (step 7).
    - **Redirect URLs:** add `http://localhost:3000/**`. After deploying, also add
      `https://YOUR-APP.vercel.app/**`.
 2. Keep **email sign-in** turned on and leave "Allow new users to sign up" **on**.
@@ -178,9 +179,9 @@ link in the template to:
 
 ## 3. Watch realtime work with fake leads
 
-Real collectors arrive in Phase 2. Until then, this script inserts realistic sample
-leads into your database every few seconds, so you can watch them appear live on
-every open screen:
+Real collectors run from Phase 2 (step 6). To see realtime without waiting for them,
+this script inserts realistic sample leads into your database every few seconds, so
+you can watch them appear live on every open screen:
 
 ```bash
 npm run fake:leads
@@ -219,7 +220,7 @@ On the Team page an admin can also:
   history. Reactivate them any time.
 
 Adding people with a password needs `SUPABASE_SECRET_KEY` on the server (step 2.6 and
-step 6).
+step 7).
 
 | Role | Can do |
 | --- | --- |
@@ -252,7 +253,161 @@ To add a new ICP, insert a new row: copy an existing one and change the values.
 
 ---
 
-## 6. Deploy to Vercel
+## 6. Collect leads automatically (Phase 2)
+
+From Phase 2 the portal finds posts by itself. Every few minutes it reads your
+sources. It removes duplicates, screens each post with keyword rules, and has Claude
+(AI) decide whether it is a real business that needs leads, ads or an agency. Good
+fits appear in the Live Feed as scored leads. Each rejected post keeps the reason it
+was rejected.
+
+```
+Sources ──► duplicate check ──► keyword screen ──► AI check (Claude) ──► score ──► Live Feed
+ Google Alerts · RSS · Reddit · Capture         (free rules if no key)
+```
+
+Do these steps once, in order. They take about 15 minutes.
+
+### 6.1 Apply the Phase 2 database update
+
+1. Open this file on GitHub:
+   [`supabase/migrations/20261210000001_pipeline.sql`](supabase/migrations/20261210000001_pipeline.sql).
+   Click **Raw**, then select all and copy.
+2. In Supabase go to **SQL Editor → New query**, paste it, and click **Run**. You
+   should see *Success*. It is safe to run again.
+
+Until you do this, **Source health** shows an orange "One database update is
+waiting" box.
+
+### 6.2 Add your Anthropic key (AI filtering)
+
+1. At <https://console.anthropic.com> go to **API Keys → Create Key** and copy it.
+   Set a monthly spend limit under **Billing**.
+2. In Vercel go to your project's **Settings → Environment Variables → Add**. Name:
+   `ANTHROPIC_API_KEY`. Value: the key. Tick **Sensitive**, then **Save**.
+3. Go to **Deployments**, then ⋯ on the latest one, then **Redeploy**.
+
+> Never paste the key into a chat, an email or GitHub. It only goes into Vercel.
+
+Without a key the portal still works in **rules-only mode**: free keyword rules,
+fewer and less accurate leads. **Source health → AI classification** shows which mode
+is on and how much has been spent this month. The portal stops using AI by itself at
+the monthly budget, which is **$25** by default. To change it (a Settings page comes
+in Phase 6), run this in the SQL Editor with your own number:
+
+```sql
+update public.settings set value = jsonb_set(value, '{monthly_budget_usd}', '10') where key = 'ai';
+```
+
+The models are set in the same `ai` setting: `classify_model` (default
+`claude-haiku-5-5`) and `draft_model` (default `claude-sonnet-5-5`, used in Phase 4).
+
+### 6.3 Turn on automatic collection
+
+1. In Supabase go to **Database → Extensions** and make sure **pg_cron** and
+   **pg_net** are on. Step 6.1 tries to switch them on for you.
+2. In the portal, as an admin, go to **Source health → Automatic collection → Turn
+   on**. Choose **every 10 minutes** and click **Save schedule**.
+
+That's all. Supabase now calls the portal's `/api/cron/tick` address on that
+schedule, using a secret token it keeps in Supabase Vault. There is nothing to copy.
+Each source still runs only as often as its own **Check every** setting. The panel
+shows when the last automatic run happened.
+
+*Optional:* to run collection from somewhere else (Vercel Cron, an uptime monitor),
+add a long random `CRON_SECRET` in Vercel. Then call
+`https://YOUR-ADDRESS/api/cron/tick` with the header
+`Authorization: Bearer YOUR-CRON_SECRET`.
+
+### 6.4 Add Google Alerts feeds (best free source)
+
+1. Go to <https://www.google.com/alerts> and type a phrase in quotes, for example
+   `"need solar leads"`.
+2. Click **Show options**. Set **How often** to *As-it-happens* and **Deliver to**
+   to **RSS feed**, then click **Create Alert**.
+3. Click the orange **RSS** icon next to the new alert and copy the address it opens
+   (it starts with `https://www.google.com/alerts/feeds/`).
+4. In the portal go to **Source health → Google Alerts → Edit → Add feed**. Paste
+   the address, pick the ICP it is about, click **Test**, then **Save**.
+
+Repeat for 5–10 phrases per ICP. The Edit window suggests phrases for each ICP, such as
+`"solar" "need more leads"` and `"interior design" Dubai "marketing agency"`.
+
+### 6.5 Add RSS feeds
+
+**Source health → RSS / Atom feeds → Edit** takes any public feed: industry news,
+forums, job boards or press releases that publish RSS. Use **Test** to check a
+feed first. The portal refuses LinkedIn, Facebook, Instagram, Upwork and X feeds,
+because those sites do not allow automated collection.
+
+### 6.6 Reddit (needs Reddit's approval)
+
+Reddit only allows its official API, after you register an app and Reddit approves it.
+**Commercial use needs a separate agreement with Reddit**
+([TechCrunch](https://techcrunch.com/2024/05/09/reddit-locks-down-its-public-data-in-new-content-policy-says-use-now-requires-a-contract/),
+[overview](https://redditapis.com/blogs/reddit-api-commercial-use-licensing-explained-2026)).
+That is why Reddit is **off**. If you want it:
+
+1. Signed in to Reddit, go to <https://www.reddit.com/prefs/apps> and click **create
+   another app**. Choose **web app** and use your portal address as the redirect URL.
+2. Request Data API access from Reddit and wait for approval. For an agency, ask about
+   commercial terms.
+3. Once approved, add `REDDIT_CLIENT_ID` (the code under the app name),
+   `REDDIT_CLIENT_SECRET` and `REDDIT_USERNAME` (your Reddit username) in Vercel,
+   then redeploy.
+4. In **Source health → Reddit → Edit**, check the subreddits, then switch Reddit
+   on.
+
+### 6.7 Capture posts by hand, with the bookmarklet
+
+Some of the best signals are on sites the portal must never collect from, such as a
+LinkedIn post or a Facebook group. A person can still save one they are looking at:
+
+- **Capture** (left menu): paste the link and the post text, then click **Check &
+  save**. It goes through the same duplicate and AI checks. You see straight away
+  whether it became a lead and why. If you disagree with a rejection, click **Save as
+  lead anyway**.
+- **Bookmarklet:** on the Capture page, drag **Save to Madvert** onto your bookmarks
+  bar. On any post, select the text and click it, and the Capture page opens already
+  filled in. It only sends the link, title and the text you selected.
+
+Only capture public business posts. Never paste private messages or personal details.
+
+### 6.8 Test it
+
+1. **Capture:** paste a link (any `https://` address) and this text:
+   *"We're a residential solar installer in Phoenix, Arizona. Our shared leads are too
+   expensive. Looking for a Meta ads agency to run Facebook ads for solar. Any
+   recommendations?"* Click **Check & save**. You should see **New lead saved**, and
+   the lead appears in the Live Feed in a second or two.
+2. **Collectors:** go to **Source health → Google Alerts → Run now**. A new line
+   appears under **Recent runs**. Click it to see the log.
+3. **Automatic:** after 10–20 minutes, **Automatic collection** shows
+   "Last run … ago".
+
+### 6.9 Which sources, and why
+
+| Source | Status | Terms |
+| --- | --- | --- |
+| Google Alerts | ✅ On | Google offers RSS delivery for Alerts ([how-to](https://zapier.com/blog/track-google-alerts-in-any-app/)). The portal still checks `robots.txt` on every request. |
+| RSS / Atom feeds | ✅ On | Public feeds, published for automated readers. `robots.txt` is checked. |
+| Manual capture | ✅ On | A person saves a post they are reading. No automated access. |
+| Reddit | ⏸ Off | Official Data API only. Needs Reddit's approval, and a contract for commercial use (6.6). |
+| X (Twitter) | ⏸ Off | Paid API only. |
+| Job boards (Greenhouse, Lever, Ashby) | Planned | Public job-board APIs. |
+| Hacker News | Not built | Free official API ([HN Algolia](https://hn.algolia.com/api)), but few posts match your ICPs. |
+| LinkedIn, Facebook, Instagram, Upwork | 🚫 Never | Their terms forbid automated collection. They are used only as *links*, and Capture works by hand. |
+
+The bot identifies itself as `MadvertLabsLeadPortal/1.0` and links to a public page
+at `/bot`. That page explains what the bot does and how a site can block it. It
+follows `robots.txt` ([Google's spec](https://developers.google.com/search/reference/robots_txt),
+RFC 9309) and makes at most one request per second per site. It backs off on errors
+and stops at each run's time limit. A source that fails 12 runs in a row switches
+itself off and shows why.
+
+---
+
+## 7. Deploy to Vercel
 
 1. Push this project to GitHub (it is already there if you are reading this on
    GitHub).
@@ -272,18 +427,20 @@ To add a new ICP, insert a new row: copy an existing one and change the values.
 > portal is commercial use, so plan for **Vercel Pro ($20/month)** when you go live,
 > or ask us to deploy to a free host that allows commercial use instead.
 
-Phase 6 adds the scheduled collector jobs and their extra variables
-(`CRON_SECRET`, `ANTHROPIC_API_KEY`).
+Then follow [step 6](#6-collect-leads-automatically-phase-2) to add `ANTHROPIC_API_KEY`
+and turn on automatic collection. The only other optional variables are `CRON_SECRET`,
+`BOT_CONTACT_EMAIL` (shown on the public `/bot` page) and the Reddit keys.
 
 ---
 
-## 7. GitHub Actions
+## 8. GitHub Actions
 
 Every push runs the checks automatically: type checks, lint, unit tests, database
-security tests, a production build, and an end-to-end test of the Live Feed. See the
+security tests, a production build, and end-to-end tests of the Live Feed, Source
+health, Capture and Team pages. See the
 **Actions** tab on GitHub. **No secrets are needed for this.**
 
-Collector scheduling uses Supabase (see
+Collection is scheduled by Supabase, not GitHub (step 6.3, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#scheduling-collectors)). A manual
 "run collectors now" GitHub workflow comes in Phase 6. It will need two repository
 secrets (**Settings → Secrets and variables → Actions**):
@@ -295,7 +452,7 @@ secrets (**Settings → Secrets and variables → Actions**):
 
 ---
 
-## 8. Google service account (Phase 5)
+## 9. Google service account (Phase 5)
 
 Not needed yet. In Phase 5 the portal mirrors leads into a Google Sheet using a
 *service account*, a robot Google user that only sees sheets you share with it.
@@ -312,20 +469,20 @@ You will:
 
 ---
 
-## 9. Running costs
+## 10. Running costs
 
 | Service | Cost |
 | --- | --- |
-| Supabase Free | $0. 500 MB database, plenty for years of leads. Free projects pause after 7 days with no activity; the scheduled collectors (Phase 2+) keep it awake. |
-| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 6) |
+| Supabase Free | $0. 500 MB database, plenty for years of leads. Free projects pause after 7 days with no activity; automatic collection keeps it awake. Old rejected posts are deleted after 30 days. |
+| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 7) |
 | GitHub Actions | $0 |
 | Email (Resend free tier) | $0 at team scale |
-| Anthropic API (Phase 2+) | Only paid item. Roughly **$5–15 a month** for about 10,000 signals classified and 500 outreach drafts. A monthly budget cap and a free "rules-only mode" live in Settings. |
+| Anthropic API | The only paid item. Checking one post with Claude Haiku costs about **$0.0003–0.0006**. Only posts that pass the free keyword screen reach the AI, so 10,000 posts a month costs roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
 
 ---
 
-## 10. Data and compliance rules
+## 11. Data and compliance rules
 
 These are built into the system, not just guidelines:
 
@@ -345,7 +502,7 @@ These are built into the system, not just guidelines:
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
@@ -357,10 +514,18 @@ These are built into the system, not just guidelines:
 | "Your account isn't active on the Madvert team" | An admin set `is_active = false` on your team member row, or your invite was removed. |
 | The status pill says "Reconnecting…" | Usually a network hiccup that recovers on its own. If it stays, check that the project is not paused in Supabase. |
 | You want the demo back | Set `NEXT_PUBLIC_DEMO_MODE=true` in `.env.local` and restart. |
+| Source health shows "One database update is waiting" | Run the Phase 2 SQL file (step 6.1). |
+| "Automatic collection: Needs pg_cron + pg_net" | Switch both on in Supabase **Database → Extensions**, then **Turn on** again (step 6.3). |
+| AI panel says "Rules only: no ANTHROPIC_API_KEY" | Add the key in Vercel and redeploy (step 6.2). |
+| AI panel says the monthly budget is used up | It switches back on next month, or raise `monthly_budget_usd` (step 6.2). |
+| A feed shows "robots.txt does not allow automated access" | That site asks bots to stay away, so the portal does. Remove the feed or use another one. |
+| A source switched itself off | It failed 12 runs in a row. Read the red error on its card, fix the feed, and switch it back on. |
+| "Run now" is greyed out | The server needs `SUPABASE_SECRET_KEY` (step 2.6), and you must be a manager or admin. |
+| Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---
 
-## 12. For developers
+## 13. For developers
 
 Stack: Next.js 16 (App Router, Turbopack, Partial Prerendering), React 19,
 TypeScript strict, Tailwind CSS 4, Radix UI, lucide, zod 4, Supabase (Postgres, RLS,
@@ -371,20 +536,25 @@ Auth, Realtime), Vitest and Playwright. The design is in
 npm run dev          # start on http://localhost:3000
 npm run check        # typecheck + lint + unit tests
 npm run test:db      # migrations + seed + RLS tests on a throwaway local Postgres 15+
-npm run test:e2e     # Playwright end-to-end test of the Live Feed (demo mode)
+npm run test:e2e     # Playwright end-to-end tests (demo mode)
 npm run build        # production build
 npm run db:bundle    # regenerate supabase/setup.sql after editing migrations or seed
 ```
 
 ```
-src/app/                 routes: (portal)/ feed, team/, account/; login/, auth/callback, auth/signout
+src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/; login/, auth/, bot/
+src/app/api/cron/tick/   scheduled entry point: collect due sources, then process the queue
+src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
+src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
+src/lib/sources/         Source health data; src/lib/capture/ manual capture data
 src/components/feed/     Live Feed UI: lead card, contact row, score badge, toolbar
+src/components/sources/  Source health board and source editor; src/components/capture/ capture + bookmarklet
 src/components/ui/       design-system primitives (button, badge, tooltip…)
 src/lib/leads/           scoring, contact channels, formatting, feed row parsing
 src/lib/feed/            feed data sources (Supabase realtime + demo), filters, alerts
 src/lib/supabase/        browser / server / admin clients and session refresh
 src/config/              app and AI model configuration
-supabase/migrations/     SQL migrations (schema, security, automation)
+supabase/migrations/     SQL migrations (schema, security, automation, team, pipeline)
 supabase/seed.sql        starting ICPs, sources, settings
 supabase/setup.sql       generated: migrations + seed in one paste-able file
 scripts/                 fake lead generator, SQL bundler, database test runner
@@ -397,3 +567,7 @@ Conventions:
 - Run `npm run db:bundle` after changing SQL. A unit test fails if `setup.sql` is stale.
 - Collectors, AI and the admin client are server-only. Nothing secret goes in a
   `NEXT_PUBLIC_` variable.
+- A new connector: check the source's terms first, add a file in `src/connectors/`
+  (zod config schema + `fetch(config, ctx)` using `ctx.http` only), register it in
+  `registry.ts`, add fixtures and tests in `connectors.test.ts`, and a `sources` row in
+  a migration.

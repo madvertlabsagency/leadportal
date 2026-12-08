@@ -1,11 +1,13 @@
 import { APP } from "@/config/app";
 import { log } from "@/lib/log";
+import { forbiddenHostMessage, isForbiddenHost } from "./policy";
 import { ALLOW_ALL, DISALLOW_ALL, isAllowed, parseRobots, type RobotsRules } from "./robots";
 
 /**
  * The only way connectors touch the network. It:
  *  * identifies the bot with a User-Agent that links to a page explaining it,
- *  * checks robots.txt before every page/feed fetch (official APIs opt out: their terms + rate-limit headers govern),
+ *  * refuses platforms whose terms forbid automated access (see policy.ts), on every redirect hop too,
+ *  * checks robots.txt before every page/feed fetch and redirect (official APIs opt out: their terms + rate-limit headers govern),
  *  * spaces requests to the same host (and honours Crawl-delay),
  *  * retries network errors, 429 and 5xx with exponential back-off + jitter (and Retry-After),
  *  * enforces a timeout, a response-size cap and the run's overall deadline.
@@ -19,6 +21,13 @@ export class HttpError extends Error {
   ) {
     super(message);
     this.name = "HttpError";
+  }
+}
+
+export class ForbiddenHostError extends Error {
+  constructor(readonly url: string) {
+    super(forbiddenHostMessage(new URL(url).hostname));
+    this.name = "ForbiddenHostError";
   }
 }
 
@@ -61,6 +70,8 @@ export type PoliteHttpOptions = {
 };
 
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
+const MAX_REDIRECTS = 5;
+const isRedirect = (status: number) => status >= 300 && status < 400 && status !== 304;
 const MAX_CRAWL_DELAY_MS = 30_000;
 
 export function botUserAgent(): string {
@@ -122,7 +133,19 @@ export class PoliteHttp {
 
   private async loadRobots(origin: string): Promise<RobotsRules> {
     try {
-      const res = await this.send(`${origin}/robots.txt`, { method: "GET", robots: false, maxBytes: 500_000 }, 1);
+      // RFC 9309: follow up to five redirects; after that, treat robots.txt as unavailable (allow).
+      let target = `${origin}/robots.txt`;
+      let res: HttpResponse | null = null;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        const next = new URL(target);
+        if ((next.protocol !== "https:" && next.protocol !== "http:") || isForbiddenHost(next.hostname)) return DISALLOW_ALL;
+        res = await this.send(target, { method: "GET", robots: false, maxBytes: 500_000 }, 1);
+        const location = res.headers.get("location");
+        if (!isRedirect(res.status) || !location) break;
+        target = new URL(location, target).toString();
+        res = null;
+      }
+      if (!res) return ALLOW_ALL;
       if (res.status >= 200 && res.status < 300) {
         const rules = parseRobots(res.text, this.productToken);
         if (rules.crawlDelaySeconds !== null) {
@@ -140,15 +163,28 @@ export class PoliteHttp {
   }
 
   async request(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      throw new HttpError(`Unsupported URL scheme: ${parsed.protocol}`, null, url);
+    let current = url;
+    let opts = options;
+    // Redirects are followed by hand so every hop gets the same scheme, host-policy and robots.txt checks.
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const parsed = new URL(current);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        throw new HttpError(`Unsupported URL scheme: ${parsed.protocol}`, null, current);
+      }
+      if (isForbiddenHost(parsed.hostname)) throw new ForbiddenHostError(current);
+      if (opts.robots !== false) {
+        const rules = await this.robotsFor(parsed.origin);
+        if (!isAllowed(rules, parsed.pathname + parsed.search)) throw new RobotsDisallowedError(current);
+      }
+      const res = await this.send(current, opts, this.retries + 1);
+      const location = res.headers.get("location");
+      if (!isRedirect(res.status) || !location) return { ...res, url: current };
+      current = new URL(location, current).toString();
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && opts.method === "POST")) {
+        opts = { ...opts, method: "GET", body: undefined };
+      }
     }
-    if (options.robots !== false) {
-      const rules = await this.robotsFor(parsed.origin);
-      if (!isAllowed(rules, parsed.pathname + parsed.search)) throw new RobotsDisallowedError(url);
-    }
-    return this.send(url, options, this.retries + 1);
+    throw new HttpError("Too many redirects", null, url);
   }
 
   get(url: string, options: Omit<RequestOptions, "method" | "body"> = {}): Promise<HttpResponse> {
@@ -185,7 +221,7 @@ export class PoliteHttp {
         const res = await this.fetchImpl(url, {
           method: options.method ?? "GET",
           body: options.body,
-          redirect: "follow",
+          redirect: "manual",
           signal: controller.signal,
           headers: {
             "User-Agent": options.userAgent ?? this.userAgent,
@@ -205,7 +241,7 @@ export class PoliteHttp {
           retryDelay = retryAfterMs(res.headers.get("retry-after"));
           lastError = new HttpError(`HTTP ${res.status}`, res.status, url);
         } else {
-          return { url: res.url || url, status: res.status, headers: res.headers, text };
+          return { url, status: res.status, headers: res.headers, text };
         }
       } catch (err) {
         if (err instanceof HttpError && err.status !== null) throw err; // too large: do not retry

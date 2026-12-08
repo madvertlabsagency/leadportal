@@ -163,10 +163,6 @@
     color: transparent;
   }
 
-  .bg-gradient-brand {
-    background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-sky) 55%, var(--brand-cyan) 100%);
-  }
-
   /* A freshly discovered lead: slides in, then a soft brand glow fades out. */
   .lead-enter {
     animation:
@@ -190,4 +186,9 @@
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
+}
+
+/* A utility (not a plain class) so variants like data-[state=checked]:bg-gradient-brand work. */
+@utility bg-gradient-brand {
+  background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-sky) 55%, var(--brand-cyan) 100%);
 }

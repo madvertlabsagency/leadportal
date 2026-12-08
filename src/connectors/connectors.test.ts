@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseFeed, FeedParseError } from "./feed-parser";
 import { googleAlertsConnector, isGoogleAlertsFeed, unwrapGoogleRedirect } from "./google-alerts";
-import { HttpError, PoliteHttp, retryAfterMs } from "./http";
+import { ForbiddenHostError, HttpError, PoliteHttp, retryAfterMs } from "./http";
+import { isAllowedFeedUrl, isForbiddenHost } from "./policy";
 import { mapRedditPost, redditConnector, redditUserAgent } from "./reddit";
 import { isAllowed, parseRobots } from "./robots";
-import { rssConnector } from "./rss";
+import { feedsConfigSchema, rssConnector } from "./rss";
 import { cleanBody, decodeEntities, parseDate, stripHtml, truncate } from "./text";
 import { ConnectorConfigError, type ConnectorContext } from "./types";
 
@@ -300,6 +301,64 @@ describe("PoliteHttp", () => {
     const http = new PoliteHttp({ fetchImpl: impl, ...noSleep });
     await expect(http.request(url, { maxBytes: 1000 })).rejects.toThrow(/too large/);
     await expect(http.get("file:///etc/passwd")).rejects.toThrow(/Unsupported URL scheme/);
+  });
+
+  it("never requests LinkedIn, Facebook, Instagram, Upwork or X, not even its robots.txt", async () => {
+    const { impl, calls } = fakeFetch({});
+    const http = new PoliteHttp({ fetchImpl: impl, ...noSleep });
+    for (const url of [
+      "https://www.linkedin.com/feed/",
+      "https://m.facebook.com/groups/x",
+      "https://instagram.com/p/abc",
+      "https://www.upwork.com/jobs/rss",
+      "https://x.com/search?q=solar",
+      "https://LNKD.IN/abc",
+    ]) {
+      await expect(http.get(url)).rejects.toThrow(ForbiddenHostError);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("checks every redirect hop against robots.txt and the host policy", async () => {
+    const { impl, calls } = fakeFetch({
+      "https://a.example.com/robots.txt": () => new Response("", { status: 404 }),
+      "https://a.example.com/feed": () => new Response("", { status: 301, headers: { location: "https://b.example.com/rss" } }),
+      "https://b.example.com/robots.txt": () => new Response("User-agent: *\nDisallow: /rss", { status: 200 }),
+      "https://a.example.com/to-linkedin": () => new Response("", { status: 302, headers: { location: "https://www.linkedin.com/x" } }),
+      "https://a.example.com/ok": () => new Response("", { status: 302, headers: { location: "/final" } }),
+      "https://a.example.com/final": () => new Response("<rss/>"),
+    });
+    const http = new PoliteHttp({ fetchImpl: impl, ...noSleep });
+    await expect(http.get("https://a.example.com/feed")).rejects.toThrow(/robots\.txt does not allow/);
+    await expect(http.get("https://a.example.com/to-linkedin")).rejects.toThrow(ForbiddenHostError);
+    const res = await http.get("https://a.example.com/ok");
+    expect(res.text).toBe("<rss/>");
+    expect(res.url).toBe("https://a.example.com/final");
+    expect(calls.some((c) => new URL(c.url).hostname.endsWith("linkedin.com"))).toBe(false);
+    expect(calls.every((c) => c.init.redirect === "manual")).toBe(true);
+  });
+
+  it("follows a redirected robots.txt (RFC 9309)", async () => {
+    const { impl } = fakeFetch({
+      "https://example.org/robots.txt": () => new Response("", { status: 301, headers: { location: "https://www.example.org/robots.txt" } }),
+      "https://www.example.org/robots.txt": () => new Response("User-agent: MadvertLabsLeadPortal\nDisallow: /private"),
+    });
+    const http = new PoliteHttp({ fetchImpl: impl, ...noSleep });
+    const rules = await http.robotsFor("https://example.org");
+    expect(isAllowed(rules, "/private/feed")).toBe(false);
+    expect(isAllowed(rules, "/feed")).toBe(true);
+  });
+
+  it("host policy matches subdomains only, and feed settings reject forbidden sites", () => {
+    expect(isForbiddenHost("business.linkedin.com")).toBe(true);
+    expect(isForbiddenHost("notlinkedin.com")).toBe(false);
+    expect(isForbiddenHost("t.co")).toBe(true);
+    expect(isForbiddenHost("www.reddit.com")).toBe(false);
+    expect(isAllowedFeedUrl("https://www.facebook.com/feeds/page.php")).toBe(false);
+    expect(isAllowedFeedUrl("https://news.example.com/rss")).toBe(true);
+    const bad = feedsConfigSchema.safeParse({ feeds: [{ url: "https://www.upwork.com/ab/feed/jobs/rss" }] });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues[0]?.message).toMatch(/doesn't allow automated collection/);
   });
 
   it("parses Retry-After seconds and dates", () => {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HttpError, PoliteHttp, RobotsDisallowedError } from "@/connectors/http";
 import { parseFeed } from "@/connectors/feed-parser";
 import { getConnector } from "@/connectors/registry";
+import { feedEntrySchema } from "@/connectors/rss";
 import { getCurrentMember, type CurrentMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
 import { log } from "@/lib/log";
@@ -94,7 +95,7 @@ export type FeedTestResult =
 
 /** Fetches a feed once (politely, robots.txt included) so people can check a URL before saving it. */
 export async function testFeed(input: { url: string }): Promise<FeedTestResult> {
-  const parsed = z.object({ url: z.url({ protocol: /^https?$/, message: "Enter a full https:// address" }) }).safeParse(input);
+  const parsed = z.object({ url: feedEntrySchema.shape.url }).safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   const g = await guard("manager");
   if (!g.ok) return { ok: false, error: g.result.ok ? "" : g.result.error };
@@ -175,7 +176,7 @@ export async function enableAutomaticCollection(input: z.input<typeof scheduleSc
     if (error.message.includes("MADVERT_SCHEDULER_UNAVAILABLE")) {
       return { ok: false, error: "Enable the pg_cron and pg_net extensions in Supabase (Database → Extensions), then try again." };
     }
-    if (error.code === "PGRST202") return { ok: false, error: "Run the Phase 2 database update first (README → Updating the database)." };
+    if (error.code === "PGRST202") return { ok: false, error: "Run the Phase 2 database update first (README → step 6.1)." };
     return { ok: false, error: error.message };
   }
   log.info("sources.scheduled", { by: g.me.id, origin, every: parsed.data.everyMinutes });

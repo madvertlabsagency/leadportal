@@ -27,9 +27,10 @@ flowchart LR
   classDef src fill:#eef6ff,stroke:#0f6bff;
 ```
 
-Phase 1 ships everything from `leads` rightwards: the schema, security, the feed UI
-and realtime delivery. A fake-lead script feeds it. Phases 2–3 build the collectors,
-dedupe, classification and enrichment on the left.
+Phase 1 shipped everything from `leads` rightwards: the schema, security, the feed UI
+and realtime delivery. Phase 2 adds the left side: connectors, dedupe, the keyword
+screen and AI classification, scheduled by Supabase. Phase 3 adds enrichment.
+Job boards and HN are planned. Reddit needs approval.
 
 ## Database
 
@@ -110,10 +111,33 @@ it did.
 
 ## Scheduling collectors
 
-**Decision: Supabase `pg_cron` + `pg_net` call a protected Next.js endpoint
-(`/api/cron/collect`, guarded by `CRON_SECRET`). The `raw_signals` table acts as the
-work queue. A GitHub Actions `workflow_dispatch` workflow is a manual backup ("run
-now").**
+**Decision: Supabase `pg_cron` + `pg_net` call a protected Next.js endpoint,
+`/api/cron/tick`. The `raw_signals` table is the work queue.**
+
+```
+pg_cron (every N min) ──net.http_post──► /api/cron/tick ──► runTick()
+                                            │  1. collectDueSources()  ≤ 60 % of the 50 s budget
+                                            │  2. processSignals()      rounds of 10 until the budget ends
+                                            │  3. purge_stale_signals() once a day
+                                            └► settings.scheduler_heartbeat (shown on Source health)
+```
+
+- **Auth.** An admin presses **Turn on** in Source health. That calls
+  `schedule_collectors(app_url, minutes)`, which creates a random 64-character token in
+  **Supabase Vault** and schedules the job with the token in its `Authorization`
+  header. The endpoint checks the token with `verify_cron_token()`, which only the
+  service role may call. No secret is ever copied by hand. A `CRON_SECRET` env var is
+  accepted too, for other schedulers.
+- **No double work.** `claim_due_sources()` and `claim_raw_signals()` use
+  `FOR UPDATE SKIP LOCKED` and set a lease (`locked_until`). Overlapping ticks never
+  take the same row. A crashed run's rows go back in the queue when the lease
+  expires. A signal is tried at most 5 times, with exponential back-off between AI
+  outages.
+- **Failures are visible.** Every run writes a `source_runs` row with counts and a log
+  of up to 60 lines. The source row keeps `last_status`, `last_error` and
+  `consecutive_failures`. After 12 failures in a row a source switches itself off.
+- **Housekeeping.** Rejected and duplicate signals with no lead are deleted after 30
+  days, and run logs after 60 days. That keeps the free 500 MB database small.
 
 Why this rather than a GitHub Actions cron:
 
@@ -139,6 +163,34 @@ Caveats:
   visible to anyone. Making the repository private is recommended. Nothing secret is
   committed either way.
 
+## Processing pipeline
+
+`src/lib/pipeline/process.ts`. Each step writes its result onto the signal, so
+nothing is dropped silently:
+
+1. **Dedupe** (`find_similar_signal`). The exact URL is already unique via
+   `url_hash`, the sha256 of the canonical URL (tracking parameters stripped, Google
+   redirects unwrapped, Reddit mirror hosts merged). The function also catches the
+   same text (`content_hash`) and near-copies: a 64-bit **SimHash** over word unigrams
+   and bigrams within Hamming distance 6, from the last 21 days. That threshold was
+   measured on reposts, edits and crossposts (3–6 bits) against different posts on
+   the same topic (17+ bits).
+2. **Keyword screen** (`prefilter.ts`, free). Needs an ICP industry match plus a
+   buying or hiring phrase, and no seller or job-seeker phrases. Manual captures skip
+   this step and go straight to the AI.
+3. **Classify.** Claude (`classify-ai.ts`) returns strict JSON via structured outputs,
+   validated again with zod (`classification-parse.ts`). Unknown ICPs, non-buyers,
+   free-mail addresses and quotes or contacts not found verbatim in the post are
+   removed. The post is passed as untrusted data, so instructions inside it are
+   ignored. Without a key, over budget, or when Claude fails, the keyword rules
+   classify instead (`classify-rules.ts`).
+4. **Decide** (`decide.ts`). Rejects non-relevant posts and intent below
+   `min_intent_score` (default 55), with a human-readable reason. "Save as lead
+   anyway" (`force`) skips this check.
+5. **Store.** Find or create the company (by domain, otherwise by normalised name). Add
+   a contact only if a name or a public business email or phone exists. Check the
+   do-not-contact list. Insert the scored lead. Realtime then shows it everywhere.
+
 ## AI
 
 | Use | Model (configurable) | Estimate |
@@ -148,31 +200,57 @@ Caveats:
 
 - Model names live in `src/config/ai.ts` and the `ai` settings row, never in the code
   that calls them.
-- A free keyword pre-filter drops obvious non-matches before any AI call.
-- Every call is recorded in `ai_usage`. When the monthly budget
+- The system prompt (ICP definitions and rules) is marked for prompt caching, so
+  repeat calls read it at a tenth of the price.
+- The free keyword screen drops obvious non-matches before any AI call.
+- Every call is recorded in `ai_usage` with tokens and cost. When the monthly budget
   (`settings.ai.monthly_budget_usd`, default $25) is reached, the pipeline switches to
   **rules-only mode**, which uses keyword scoring only. Rules-only mode can also be
-  turned on by hand.
-- AI output is parsed with zod. Malformed output is retried, then the signal is marked
-  failed. Malformed output is never inserted.
+  turned on by hand (`rules_only_mode`).
+- Malformed or refused output is never inserted: that post is classified by the
+  keyword rules instead. Outages (429/5xx) leave the post in the queue for a later
+  run.
 
 ## Connectors and compliance
 
-Every connector lives in `connectors/` and implements the same interface:
+Every connector lives in `src/connectors/` and implements the same interface
+(`types.ts`):
 
 ```ts
-interface Connector {
-  kind: SourceKind;
-  fetch(ctx: { since: Date; config: unknown; log: Logger }): Promise<RawSignal[]>;
+interface Connector<Config> {
+  kind: string;
+  configSchema: z.ZodType<Config>;          // validated before every run and on save
+  requiredEnv?: string[];                   // shown on Source health when missing
+  scheduled: boolean;
+  fetch(config: Config, ctx: { http: PoliteHttp; now: Date; log; env }): Promise<RawSignal[]>;
 }
 ```
 
-The framework handles on/off, the schedule, retries with backoff, structured logs,
-`source_runs` history, an identifying `User-Agent` (`src/config/app.ts`; it gets a contact URL once the site is live),
-robots.txt and rate limits.
+| Connector | How it reads |
+| --- | --- |
+| `google-alerts.ts` | Google Alerts RSS delivery feeds; Google redirect links unwrapped |
+| `rss.ts` | Any public RSS 2.0 / Atom / RDF feed (`fast-xml-parser`, DOCTYPE stripped, so no XXE) |
+| `reddit.ts` | Official OAuth Data API (`client_credentials`), Reddit's required User-Agent format, stops when `x-ratelimit-remaining` runs low. Needs an approved app. |
+| manual | `/capture` page and bookmarklet, so a person submits what they are reading |
 
-Rules every connector must meet. They are checked against each source's current
-terms before it is written (Phase 2):
+Connectors never call `fetch` directly. `PoliteHttp` (`http.ts`) is their only way
+onto the network, and it:
+
+- sends `User-Agent: MadvertLabsLeadPortal/1.0 (+https://<site>/bot)`; `/bot` is a
+  public page explaining the bot and how to block it;
+- refuses LinkedIn, Facebook, Instagram, Threads, Upwork and X outright
+  (`policy.ts`), before any request, robots.txt included;
+- follows redirects by hand, checking the host policy and robots.txt on **every
+  hop**;
+- reads robots.txt per RFC 9309: product-token or `*` group, longest match wins,
+  Allow wins ties, 4xx means allowed, 5xx or unreachable means disallowed, up to 5
+  redirects, and Crawl-delay is honoured;
+- allows at most one request per second per host, retries 408/425/429/5xx with
+  exponential back-off, jitter and Retry-After, caps responses at 3 MB, and enforces
+  a timeout and the run's deadline.
+
+Rules every connector must meet, checked against each source's current terms before
+it is written:
 
 - Only official APIs, public RSS/JSON feeds, or pages whose terms allow automated
   access.
@@ -181,6 +259,8 @@ terms before it is written (Phase 2):
   profile URL, otherwise a LinkedIn search URL, labelled as such.
 - Store business contact information only. Emails must be publicly published. Pattern
   guesses are labelled `guessed`, and only the domain's MX record is checked.
+- **Reddit** commercial use needs a separate agreement with Reddit. The connector
+  ships off and only runs with approved credentials.
 - **X (Twitter)** is disabled by default: its API needs a paid plan.
 
 ## Front end

@@ -2,9 +2,13 @@ import { z } from "zod";
 import { expectOk } from "./http";
 import { parseFeed, type FeedItem } from "./feed-parser";
 import { ConnectorConfigError, type Connector, type ConnectorContext, type RawSignal } from "./types";
+import { isAllowedFeedUrl } from "./policy";
 
 export const feedEntrySchema = z.object({
-  url: z.url({ protocol: /^https?$/ }).max(2000),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .refine(isAllowedFeedUrl, { error: "That site doesn't allow automated collection. Paste its posts into Capture instead." }),
   label: z.string().trim().max(80).optional(),
   /** Optional hint: which ICP this feed is about (slug). The AI still decides. */
   icp: z

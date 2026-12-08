@@ -36,7 +36,7 @@ export type SourceRunResult = {
 /** After this many failed runs in a row, a source switches itself off (and says why). */
 export const AUTO_DISABLE_AFTER = 12;
 
-export function toSignalRow(signal: RawSignal, sourceId: string) {
+export function toSignalRow(signal: RawSignal, sourceId: string | null) {
   return {
     source_id: sourceId,
     source_kind: signal.sourceKind,

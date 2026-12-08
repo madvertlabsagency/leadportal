@@ -110,7 +110,7 @@ export const redditConnector: Connector<RedditConfig> = {
     const secret = ctx.env.REDDIT_CLIENT_SECRET;
     if (!clientId || !secret) {
       throw new ConnectorConfigError(
-        "Reddit is not connected. It needs an approved Reddit app (REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET). See README → Sources → Reddit.",
+        "Reddit is not connected. It needs an approved Reddit app (REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET). See README → step 6.6.",
       );
     }
     if (config.subreddits.length === 0) throw new ConnectorConfigError("Add at least one subreddit.");
