@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:idx="urn:atom-extension:indexing">
+  <id>tag:google.com,2005:reader/user/00000000000000000000/state/com.google/alerts/1234567890</id>
+  <title>Google Alert - "interior design" "looking for marketing agency"</title>
+  <link href="https://www.google.com/alerts/feeds/00000000000000000000/1234567890" rel="self"/>
+  <updated>2026-12-08T07:00:00Z</updated>
+  <entry>
+    <id>tag:google.com,2013:googlealerts/feed:11111111111111111111</id>
+    <title type="html">Fit-out firm in &lt;b&gt;Dubai&lt;/b&gt; is &lt;b&gt;looking for&lt;/b&gt; a &lt;b&gt;marketing agency&lt;/b&gt;</title>
+    <link href="https://www.google.com/url?rct=j&amp;sa=t&amp;url=https://blog.example.ae/fitout-marketing&amp;ct=ga&amp;cd=CAEYACoUMTQ&amp;usg=AOvVaw0abc"/>
+    <published>2026-12-08T05:12:00Z</published>
+    <updated>2026-12-08T05:12:00Z</updated>
+    <content type="html">Our &lt;b&gt;interior design&lt;/b&gt; studio in Jumeirah needs more villa projects. We are &lt;b&gt;looking for&lt;/b&gt; a &lt;b&gt;marketing agency&lt;/b&gt; that knows Instagram ads&amp;nbsp;...</content>
+    <author><name/></author>
+  </entry>
+</feed>

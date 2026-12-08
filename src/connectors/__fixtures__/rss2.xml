@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Solar Installers Forum</title>
+    <link>https://forum.example.com/</link>
+    <item>
+      <title>Need a Meta ads agency for our solar company in Texas</title>
+      <link>https://forum.example.com/t/need-meta-ads-agency?utm_source=rss&amp;utm_medium=feed</link>
+      <guid isPermaLink="false">post-101</guid>
+      <dc:creator>SunPeak Solar</dc:creator>
+      <pubDate>Mon, 07 Dec 2026 15:04:00 GMT</pubDate>
+      <description>&lt;p&gt;We are a &lt;b&gt;residential solar&lt;/b&gt; installer in Austin. Our cost per lead is over $180 &amp;amp; we need someone to run Facebook ads.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title><![CDATA[Old post <i>about</i> panels]]></title>
+      <link>https://forum.example.com/t/old</link>
+      <guid>https://forum.example.com/t/old</guid>
+      <pubDate>Tue, 01 Sep 2026 10:00:00 GMT</pubDate>
+      <description>Nothing relevant here.</description>
+    </item>
+    <item>
+      <title>No link item</title>
+      <description>This item has no link and must be skipped.</description>
+    </item>
+  </channel>
+</rss>

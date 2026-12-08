@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE feed [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Dubai Property Pros</title>
+  <entry>
+    <id>tag:example.com,2026:entry-7</id>
+    <title type="html">Brokerage hiring a &lt;b&gt;performance marketer&lt;/b&gt;</title>
+    <link rel="alternate" href="https://dubaipros.example.com/jobs/7"/>
+    <link rel="replies" href="https://dubaipros.example.com/jobs/7#comments"/>
+    <author><name>Gulf Homes Realty</name></author>
+    <published>2026-12-08T06:30:00Z</published>
+    <content type="html">&lt;p&gt;Off-plan specialists in Dubai Marina looking for someone to run Meta ads for buyer leads.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:example.com,2026:entry-8</id>
+    <title>Updated only</title>
+    <link href="https://dubaipros.example.com/jobs/8"/>
+    <updated>2026-12-07T12:00:00Z</updated>
+    <summary>Summary text</summary>
+  </entry>
+</feed>

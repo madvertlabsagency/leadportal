@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireSupabaseConfig } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// /api/cron authenticates with its own bearer token; /bot explains our collector to site owners.
+const PUBLIC_PATHS = ["/login", "/auth", "/api/cron", "/bot"];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

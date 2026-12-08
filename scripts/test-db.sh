@@ -25,7 +25,7 @@ run pg_ctl -D "$TMP/data" -l "$TMP/postgres.log" -o "-k $TMP -c listen_addresses
 psql_run() { psql -h "$TMP" -p "$PORT" -U postgres -v ON_ERROR_STOP=1 -q -X "$@"; }
 psql_run -d postgres -c 'create database leadportal_test'
 
-FILES=(supabase/tests/_supabase_stubs.sql supabase/migrations/*.sql supabase/seed.sql supabase/seed.sql supabase/tests/rls.test.sql)
+FILES=(supabase/tests/_supabase_stubs.sql supabase/migrations/*.sql supabase/seed.sql supabase/seed.sql supabase/tests/rls.test.sql supabase/tests/pipeline.test.sql)
 for f in "${FILES[@]}"; do
   echo "→ $f"
   psql_run -d leadportal_test -f "$f"
