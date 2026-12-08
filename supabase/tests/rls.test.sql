@@ -23,7 +23,7 @@ begin
   assert (select role from public.team_members where email = 'admin@madvert.test') = 'admin', 'admin role from invite';
   assert (select role from public.team_members where email = 'sdr1@madvert.test') = 'sdr', 'sdr role from invite';
   assert (select count(*) from public.team_invites where accepted_at is not null) = 4, 'invites marked accepted';
-  assert (select count(*) from public.icps) = 3, 'three seeded ICPs';
+  assert (select count(*) from public.icps) = 6, 'six seeded ICPs';
   assert (select count(*) from public.sources) = 8, 'eight seeded sources';
   assert (select count(*) from public.settings) = 6, 'six seeded settings';
   assert exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'leads'),
@@ -42,7 +42,7 @@ begin
 end $$;
 
 insert into public.leads (id, source_kind, company_name, lead_score, score_tier, icp_id)
-select '10000000-0000-0000-0000-000000000001', 'reddit', 'Unowned Solar', 80, 'hot', id from public.icps where slug = 'solar-usa';
+select '10000000-0000-0000-0000-000000000001', 'reddit', 'Unowned Solar', 80, 'hot', id from public.icps where slug = 'solar';
 insert into public.leads (id, source_kind, company_name, owner_id)
 values ('10000000-0000-0000-0000-000000000002', 'rss', 'Owned By SDR2', '00000000-0000-0000-0000-000000000002');
 insert into public.leads (id, source_kind, company_name, is_dnc)
@@ -83,7 +83,7 @@ declare
 begin
   assert public.my_role() = 'sdr', 'my_role() resolves the SDR';
   assert (select count(*) from public.leads) = 3, 'SDR sees every lead except DNC ones';
-  assert (select count(*) from public.icps) = 3, 'SDR can read ICPs';
+  assert (select count(*) from public.icps) = 6, 'SDR can read ICPs';
 
   -- Working an unowned lead claims it automatically and stamps first touch
   update public.leads set status = 'contacted' where id = '10000000-0000-0000-0000-000000000001';
@@ -190,7 +190,7 @@ begin
   update public.settings set value = '{}'::jsonb where key = 'ai';
   get diagnostics n = row_count;
   assert n = 0, 'managers cannot change settings';
-  update public.icps set is_active = false where slug = 'solar-usa';
+  update public.icps set is_active = false where slug = 'solar';
   get diagnostics n = row_count;
   assert n = 1, 'managers can edit ICPs';
 end $$;

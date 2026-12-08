@@ -5,8 +5,8 @@ import { z } from "zod";
 import { connectorInfo } from "@/connectors/registry";
 import { requireMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
-import { ensureBuiltInSources } from "@/lib/pipeline/collect";
 import { AI_MODE_LABEL, chooseAiMode, parseAiSettings } from "@/lib/pipeline/settings";
+import { ensureStarterData } from "@/lib/setup/starter";
 import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { RunView, SchedulerView, SourcesData, SourceView } from "./types";
@@ -98,11 +98,16 @@ export async function loadSources(): Promise<SourcesData> {
   if (sourcesRes.error) throw new Error(`Couldn't load sources: ${sourcesRes.error.message}`);
 
   let rows = sourcesRes.data ?? [];
-  // A new built-in source (e.g. AI web search) appears without anyone running SQL.
-  if (!rows.some((r) => r.kind === "ai_search") && hasAdminCredentials()) {
-    await ensureBuiltInSources(createSupabaseAdminClient());
-    const again = await supabase.from("sources").select(SOURCE_COLUMNS);
+  let icpRows = icpRes.data ?? [];
+  // A new built-in source (e.g. AI web search) and, on a fresh database, the starter ICPs appear without anyone running SQL.
+  if ((!rows.some((r) => r.kind === "ai_search") || (!icpRes.error && icpRows.length === 0)) && hasAdminCredentials()) {
+    const added = await ensureStarterData(createSupabaseAdminClient());
+    const [again, icpsAgain] = await Promise.all([
+      supabase.from("sources").select(SOURCE_COLUMNS),
+      added.icpsAdded > 0 ? supabase.from("icps").select("slug, name").eq("is_active", true).order("sort_order") : null,
+    ]);
     if (!again.error && again.data) rows = again.data;
+    if (icpsAgain && !icpsAgain.error && icpsAgain.data) icpRows = icpsAgain.data;
   }
   const sources = z.array(sourceRow).parse(rows).map(toView).sort(byKind);
   const names = new Map(sources.map((s) => [s.id, s]));
@@ -168,7 +173,7 @@ export async function loadSources(): Promise<SourcesData> {
       hasKey,
     },
     scheduler: canManage ? parseScheduler(schedRes.data) : null,
-    icps: z.array(z.object({ slug: z.string(), name: z.string() })).catch([]).parse(icpRes.data ?? []),
+    icps: z.array(z.object({ slug: z.string(), name: z.string() })).catch([]).parse(icpRows),
   };
 }
 

@@ -6,6 +6,8 @@ import { DEMO_ICPS, generateDemoBacklog } from "@/lib/demo/generator";
 import { isDemoMode } from "@/lib/env";
 import { FEED_PAGE_SIZE, FEED_SELECT, mapFeedRows } from "@/lib/leads/feed-query";
 import { icpSummarySchema, scoreTierSchema, type FeedLead, type IcpSummary } from "@/lib/leads/types";
+import { ensureStarterData } from "@/lib/setup/starter";
+import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { toStatPoint } from "./filter";
 import type { StatPoint } from "./types";
@@ -65,6 +67,16 @@ export async function loadFeed(): Promise<FeedLoadResult> {
   const error = leadsRes.error ?? statsRes.error ?? icpsRes.error;
   if (error) return { ok: false, message: error.message };
 
+  // A fresh database gets the starter ICPs here too, so the ICP filters are never empty on day one.
+  let icpRows = icpsRes.data ?? [];
+  if (icpRows.length === 0 && hasAdminCredentials()) {
+    const added = await ensureStarterData(createSupabaseAdminClient());
+    if (added.icpsAdded > 0) {
+      const again = await supabase.from("icps").select("id, slug, name, color").eq("is_active", true).order("sort_order");
+      if (!again.error && again.data) icpRows = again.data;
+    }
+  }
+
   const initialStats: StatPoint[] = (statsRes.data ?? []).map((row) => {
     const channels: string[] = Array.isArray(row.channels) ? row.channels : [];
     return {
@@ -83,7 +95,7 @@ export async function loadFeed(): Promise<FeedLoadResult> {
       mode: "live",
       initialLeads: mapFeedRows(leadsRes.data ?? []),
       initialStats,
-      icps: icpSummarySchema.array().catch([]).parse(icpsRes.data ?? []),
+      icps: icpSummarySchema.array().catch([]).parse(icpRows),
       renderedAt: now,
       alertMinScore: Number.isFinite(alertMin) && alertMin > 0 ? alertMin : 85,
     },

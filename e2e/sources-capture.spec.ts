@@ -29,6 +29,14 @@ test.describe("Source health (demo mode)", () => {
     await expect(page.getByTestId("ai-search-cost")).toContainText("a month");
     await page.getByLabel("Searches per run").selectOption("1");
     await expect(page.getByTestId("ai-search-cost")).toContainText("$5 a month");
+    // Each ICP has a priority with its share of runs; the market split defaults to the playbook.
+    const weights = page.getByTestId("ai-icp-weights");
+    await expect(weights.getByRole("listitem")).toHaveCount(3);
+    await expect(weights.getByRole("listitem").first()).toContainText("33%");
+    await weights.getByRole("combobox").first().selectOption("0");
+    await expect(weights.getByRole("listitem").first()).toContainText("0%");
+    await expect(weights.getByRole("listitem").nth(1)).toContainText("50%");
+    await expect(page.getByLabel("UAE & GCC share")).toHaveValue("50");
     await page.keyboard.press("Escape");
 
     // Feed settings open in a dialog.

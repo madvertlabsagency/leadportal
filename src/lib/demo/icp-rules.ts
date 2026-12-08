@@ -1,8 +1,9 @@
 import type { IcpRule } from "@/lib/pipeline/types";
 
 /**
- * Same keyword rules as supabase/seed.sql. Used by demo mode (no database) and by unit tests;
- * the live app always reads ICPs from the database, where they are editable.
+ * A small, fixed set of ICP keyword rules for demo mode (no database) and unit tests, so tests
+ * don't change when the starter ICPs do. The live app always reads ICPs from the database, where
+ * they are editable; a new database starts with src/lib/setup/starter-data.ts.
  */
 export const DEMO_ICP_RULES: IcpRule[] = [
   {

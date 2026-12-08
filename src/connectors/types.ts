@@ -67,6 +67,8 @@ export type ConnectorContext = {
   aiUnavailableReason?: string | null;
   /** The source's own schedule, for connectors that rotate work across runs. */
   runEveryMinutes?: number;
+  /** Started with "Run now" rather than by the schedule. */
+  manual?: boolean;
 };
 
 /** A configuration problem the user must fix (missing credentials, bad feed URL…). */

@@ -116,12 +116,19 @@ it did.
 
 ```
 pg_cron (every N min) ──net.http_post──► /api/cron/tick ──► runTick()
+                                            │  0. ensureStarterData()   built-in sources; starter ICPs if none exist
                                             │  1. collectDueSources()  ≤ 60 % of the 50 s budget
                                             │  2. processSignals()      rounds of 10 until the budget ends
                                             │  3. purge_stale_signals() once a day
                                             └► settings.scheduler_heartbeat (shown on Source health)
 ```
 
+- **Starter data.** `src/lib/setup/starter.ts` keeps built-in sources (AI web search) present
+  and, when the `icps` table is completely empty, inserts the six playbook ICPs, every
+  connector and the default settings (`ignoreDuplicates`, so existing rows are never
+  changed). It runs at the start of every tick and when the feed or Source health finds no
+  ICPs, so a database whose seed never ran still works. `supabase/seed.sql` holds the same
+  ICPs; `starter-data.test.ts` keeps the two in step.
 - **Auth.** An admin presses **Turn on** in Source health. That calls
   `schedule_collectors(app_url, minutes)`, which creates a random 64-character token in
   **Supabase Vault** and schedules the job with the token in its `Authorization`
@@ -228,7 +235,7 @@ interface Connector<Config> {
 
 | Connector | How it reads |
 | --- | --- |
-| `ai-search.ts` | Claude with Anthropic's server-side `web_search` tool. Each run takes one ICP in turn, 1–5 searches, and blocks forbidden platforms and Reddit. A URL is kept only if it appears in the returned search results or citations. The body is the search's own `cited_text`, and Claude's quote is used (flagged `quote_verified: false`) only when there is none. Cost is recorded in `ai_usage` and the monthly budget is respected. The keyword screen is skipped for these results. |
+| `ai-search.ts` | Claude with Anthropic's server-side `web_search` tool. Each run covers one ICP in one market, chosen by `src/lib/sources/ai-search-plan.ts`: a smooth weighted round-robin over ICP weights (playbook defaults 30/30/20/10/5/5, editable as `icp_weights` in the source config), and per ICP a second cycle over its markets (`market_weights`, default UAE & GCC 50 / USA 30 / UK 20). Scheduled runs advance one step per interval; "Run now" uses the minute. 1–5 searches per run, and blocks forbidden platforms and Reddit. A URL is kept only if it appears in the returned search results or citations. The body is the search's own `cited_text`, and Claude's quote is used (flagged `quote_verified: false`) only when there is none. Cost is recorded in `ai_usage` and the monthly budget is respected. The keyword screen is skipped for these results. |
 | `google-alerts.ts` | Google Alerts RSS delivery feeds; Google redirect links unwrapped |
 | `rss.ts` | Any public RSS 2.0 / Atom / RDF feed (`fast-xml-parser`, DOCTYPE stripped, so no XXE) |
 | `reddit.ts` | Official OAuth Data API (`client_credentials`), Reddit's required User-Agent format, stops when `x-ratelimit-remaining` runs low. Needs an approved app. |

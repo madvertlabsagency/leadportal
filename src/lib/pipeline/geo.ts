@@ -22,6 +22,22 @@ const UAE_PLACES = [
   "palm jumeirah", "deira", "dubai hills",
 ];
 
+// Words that are also common English or other places' names ("reading", "kent", "birmingham") are left out on purpose.
+const UK_PLACES = [
+  "london", "manchester", "leeds", "liverpool", "bristol", "sheffield", "nottingham", "leicester", "edinburgh",
+  "glasgow", "cardiff", "belfast", "newcastle upon tyne", "milton keynes", "yorkshire", "greater london",
+  "west midlands", "greater manchester",
+];
+
+/** GCC outside the UAE, by country. */
+const GCC_PLACES: Record<string, string[]> = {
+  SA: ["riyadh", "jeddah", "dammam", "khobar", "al khobar", "makkah", "madinah"],
+  QA: ["doha", "lusail", "al wakrah"],
+  KW: ["kuwait city", "salmiya", "hawalli"],
+  BH: ["manama", "muharraq", "seef"],
+  OM: ["muscat", "salalah", "sohar"],
+};
+
 const COUNTRY_NAMES: Record<string, string> = {
   usa: "US",
   "u.s.": "US",
@@ -55,6 +71,8 @@ export const PLACE_COUNTRY: { name: string; country: string; isCity: boolean }[]
   ...US_STATES.map((name) => ({ name, country: "US", isCity: false })),
   ...US_CITIES.map((name) => ({ name, country: "US", isCity: true })),
   ...UAE_PLACES.map((name) => ({ name, country: "AE", isCity: !["uae", "u.a.e", "united arab emirates", "emirates"].includes(name) })),
+  ...UK_PLACES.map((name) => ({ name, country: "GB", isCity: !["yorkshire", "greater london", "west midlands", "greater manchester"].includes(name) })),
+  ...Object.entries(GCC_PLACES).flatMap(([country, names]) => names.map((name) => ({ name, country, isCity: true }))),
 ];
 
 /** "UAE" / "United States" / "ae" → ISO-2, or null. */

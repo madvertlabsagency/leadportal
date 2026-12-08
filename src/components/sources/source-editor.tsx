@@ -7,6 +7,7 @@ import { testFeed, updateSourceConfig, type FeedTestResult } from "@/app/(portal
 import { copyText, Field, inputClass, TextInput } from "@/components/forms/fields";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { DEFAULT_MARKET_WEIGHTS, icpShares, icpWeight, MARKET_IDS, MARKETS, type MarketId } from "@/lib/sources/ai-search-plan";
 import { aiSearchMonthlyCostUsd } from "@/lib/sources/cost";
 import type { SourceView } from "@/lib/sources/types";
 import { cn } from "@/lib/utils";
@@ -16,25 +17,65 @@ type Feed = { url: string; label: string; icp: string };
 const INTERVALS = [15, 30, 60, 120, 180, 240, 360, 720, 1440];
 const intervalLabel = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : m < 1440 ? `${m / 60} hours` : "Once a day");
 
-/** Phrases worth turning into Google Alerts, per ICP (copy → google.com/alerts). */
+/** Phrases worth turning into Google Alerts, per starter ICP (copy → google.com/alerts). */
 export const ALERT_SUGGESTIONS: Record<string, string[]> = {
-  "solar-usa": [
+  "real-estate": [
+    '"real estate" Dubai "leads" "agency"',
+    '"brokerage" Dubai "hiring" "performance marketing"',
+    '"estate agents" "need more" "valuations" OR "instructions"',
+  ],
+  "interior-design": [
+    '"interior design" Dubai "marketing agency"',
+    '"fit-out" Dubai "hiring" "digital marketing"',
+  ],
+  solar: [
     '"solar" "need more leads"',
-    '"solar company" "marketing agency"',
     '"solar installer" "hiring" "media buyer"',
     '"solar leads" "too expensive" OR "bad leads"',
   ],
-  "interior-design-uae": [
-    '"interior design" Dubai "marketing agency"',
-    '"fit-out" Dubai "hiring" "digital marketing"',
-    '"interior design" UAE "need more clients"',
-  ],
-  "real-estate-uae": [
-    '"real estate" Dubai "leads" "agency"',
-    '"brokerage" Dubai "hiring" "performance marketing"',
-    '"off-plan" "leads" Dubai "facebook ads"',
-  ],
+  "hvac-home-services": ['"hvac" "need more calls" OR "slow season"', '"hvac company" "marketing agency"'],
+  "ecommerce-dtc": ['"shopify" "cac" "too high" "agency"'],
 };
+
+/** Choices for an ICP's or a market's share; the current value is added if it isn't one of them. */
+const WEIGHT_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100];
+const weightLabel = (w: number) => (w === 0 ? "Off" : String(w));
+
+function initialIcpWeights(config: Record<string, unknown>, icps: { slug: string }[]): Record<string, number> {
+  const saved = (config.icp_weights && typeof config.icp_weights === "object" ? config.icp_weights : {}) as Record<string, unknown>;
+  // Older settings limited the search with a list of ICPs instead of weights.
+  const only = Array.isArray(config.icps) ? (config.icps as string[]) : [];
+  return Object.fromEntries(
+    icps.map((icp) => {
+      const value = Number(saved[icp.slug]);
+      if (Number.isFinite(value)) return [icp.slug, value];
+      return [icp.slug, only.length && !only.includes(icp.slug) ? 0 : icpWeight(icp.slug, undefined)];
+    }),
+  );
+}
+
+function initialMarketWeights(config: Record<string, unknown>): Record<MarketId, number> {
+  const saved = (config.market_weights && typeof config.market_weights === "object" ? config.market_weights : {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    MARKET_IDS.map((id) => {
+      const value = Number(saved[id]);
+      return [id, Number.isFinite(value) ? value : DEFAULT_MARKET_WEIGHTS[id]];
+    }),
+  ) as Record<MarketId, number>;
+}
+
+function WeightSelect({ id, value, onChange, label }: { id: string; value: number; onChange: (v: number) => void; label: string }) {
+  const options = WEIGHT_OPTIONS.includes(value) ? WEIGHT_OPTIONS : [...WEIGHT_OPTIONS, value].sort((a, b) => a - b);
+  return (
+    <select id={id} aria-label={label} className={cn(inputClass, "h-9 w-24")} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {options.map((w) => (
+        <option key={w} value={w}>
+          {weightLabel(w)}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 function toFeeds(config: Record<string, unknown>): Feed[] {
   const raw = Array.isArray(config.feeds) ? config.feeds : [];
@@ -151,9 +192,9 @@ export function SourceEditor({
   const [hiringOnly, setHiringOnly] = useState(source.config.forhire_hiring_only !== false);
   const [searches, setSearches] = useState(Number(source.config.searches_per_run ?? 3) || 3);
   const [lookback, setLookback] = useState(Number(source.config.lookback_days ?? 7) || 7);
-  const [searchIcps, setSearchIcps] = useState<string[]>(() =>
-    Array.isArray(source.config.icps) ? (source.config.icps as string[]) : [],
-  );
+  const [icpWeights, setIcpWeights] = useState(() => initialIcpWeights(source.config, icps));
+  const [marketWeights, setMarketWeights] = useState(() => initialMarketWeights(source.config));
+  const shares = icpShares(icps, icpWeights);
   const [focus, setFocus] = useState(typeof source.config.focus === "string" ? source.config.focus : "");
   const isAiSearch = source.kind === "ai_search";
   const intervals = isAiSearch ? INTERVALS.filter((m) => m >= 60) : INTERVALS;
@@ -178,7 +219,14 @@ export function SourceEditor({
         forhire_hiring_only: hiringOnly,
       };
     } else if (isAiSearch) {
-      config = { searches_per_run: searches, lookback_days: lookback, icps: searchIcps, focus: focus.trim() };
+      config = {
+        searches_per_run: searches,
+        lookback_days: lookback,
+        icps: [],
+        icp_weights: icpWeights,
+        market_weights: marketWeights,
+        focus: focus.trim(),
+      };
     }
     setError(null);
     startSave(async () => {
@@ -292,27 +340,49 @@ export function SourceEditor({
               </select>
             </Field>
           </div>
-          <fieldset className="space-y-2">
-            <legend className="text-[13px] font-medium">ICPs to search for</legend>
-            <p className="text-[12.5px] text-subtle-foreground">Each run covers one ICP, taking turns. None ticked = all of them.</p>
-            <div className="flex flex-wrap gap-2">
-              {icps.map((icp) => {
-                const on = searchIcps.includes(icp.slug);
-                return (
-                  <button
-                    key={icp.slug}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setSearchIcps((all) => (on ? all.filter((s) => s !== icp.slug) : [...all, icp.slug]))}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-[13px] ring-1 transition",
-                      on ? "bg-brand/10 text-brand ring-brand/30" : "bg-white text-muted-foreground ring-border hover:ring-brand/30",
-                    )}
-                  >
-                    {icp.name}
-                  </button>
-                );
-              })}
+          <fieldset className="space-y-2" data-testid="ai-icp-weights">
+            <legend className="text-[13px] font-medium">ICP priorities</legend>
+            <p className="text-[12.5px] text-subtle-foreground">
+              Each run searches one ICP. Higher number = more of the runs. Off = never searched.
+            </p>
+            {icps.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">No active ICPs yet. They appear here after the next run.</p>
+            ) : (
+              <ul className="divide-y divide-border rounded-xl ring-1 ring-border">
+                {icps.map((icp) => (
+                  <li key={icp.slug} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                    <label htmlFor={`w-${icp.slug}`} className="min-w-0 flex-1 truncate">
+                      {icp.name}
+                    </label>
+                    <span className="w-12 text-right tabular-nums text-subtle-foreground">{Math.round((shares.get(icp.slug) ?? 0) * 100)}%</span>
+                    <WeightSelect
+                      id={`w-${icp.slug}`}
+                      label={`${icp.name} priority`}
+                      value={icpWeights[icp.slug] ?? 0}
+                      onChange={(v) => setIcpWeights((all) => ({ ...all, [icp.slug]: v }))}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+          <fieldset className="space-y-2" data-testid="ai-market-weights">
+            <legend className="text-[13px] font-medium">Market split</legend>
+            <p className="text-[12.5px] text-subtle-foreground">
+              How each ICP&apos;s runs are shared between its markets (only markets in that ICP&apos;s countries are searched).
+            </p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(["gcc", "us", "uk"] as const).map((id) => (
+                <label key={id} htmlFor={`m-${id}`} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13px] ring-1 ring-border">
+                  <span>{MARKETS[id].label}</span>
+                  <WeightSelect
+                    id={`m-${id}`}
+                    label={`${MARKETS[id].label} share`}
+                    value={marketWeights[id]}
+                    onChange={(v) => setMarketWeights((all) => ({ ...all, [id]: v }))}
+                  />
+                </label>
+              ))}
             </div>
           </fieldset>
           <Field label="Extra direction (optional)" htmlFor="ai-focus" hint="For example: focus on Texas and Florida, or skip franchises.">

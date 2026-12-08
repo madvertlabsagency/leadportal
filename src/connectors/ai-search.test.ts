@@ -1,20 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { TEST_ICPS } from "@/lib/pipeline/__fixtures__/icps";
+import type { IcpRule } from "@/lib/pipeline/types";
+import { STARTER_ICPS } from "@/lib/setup/starter-data";
+import { icpShares, planRun, weightedCycle } from "@/lib/sources/ai-search-plan";
 import { aiSearchMonthlyCostUsd, aiSearchRunCostUsd } from "@/lib/sources/cost";
 import {
   AI_SEARCH_BLOCKED_DOMAINS,
   aiSearchConfigSchema,
   aiSearchConnector,
   buildSearchPrompt,
+  citiesForPlan,
   extractFindings,
   parseRelativeAge,
-  pickIcpForRun,
+  planSearch,
+  runSlot,
 } from "./ai-search";
 import { PoliteHttp } from "./http";
 import { ConnectorConfigError, type ConnectorContext, type WebSearchBlock, type WebSearchRequest } from "./types";
 
 const NOW = new Date("2026-12-08T12:00:00Z");
 const config = aiSearchConfigSchema.parse({});
+const PLAYBOOK: IcpRule[] = STARTER_ICPS.map((icp) => ({ ...icp, id: `id-${icp.slug}`, is_active: true }));
+const bySlug = (slug: string) => PLAYBOOK.find((i) => i.slug === slug)!;
+
+function tally<T>(items: T[]): Map<T, number> {
+  const out = new Map<T, number>();
+  for (const item of items) out.set(item, (out.get(item) ?? 0) + 1);
+  return out;
+}
 
 const RESULTS: WebSearchBlock = {
   type: "results",
@@ -39,12 +52,78 @@ function answer(items: unknown[], citations: { url: string; citedText: string }[
 }
 
 describe("AI web search", () => {
-  it("rotates through the ICPs one per scheduled interval", () => {
-    const every = 180;
-    const seen = [0, 1, 2, 3].map((i) => pickIcpForRun(TEST_ICPS, new Date(NOW.getTime() + i * every * 60_000), every)?.slug);
-    expect(new Set(seen.slice(0, 3)).size).toBe(3);
-    expect(seen[3]).toBe(seen[0]);
-    expect(pickIcpForRun([], NOW)).toBeNull();
+  it("spreads weighted turns evenly (smooth weighted round-robin)", () => {
+    const cycle = weightedCycle([
+      { item: "a", weight: 30 },
+      { item: "b", weight: 30 },
+      { item: "c", weight: 20 },
+      { item: "d", weight: 10 },
+      { item: "e", weight: 5 },
+      { item: "f", weight: 5 },
+      { item: "off", weight: 0 },
+    ]);
+    expect(cycle).toHaveLength(20);
+    expect(Object.fromEntries(tally(cycle))).toEqual({ a: 6, b: 6, c: 4, d: 2, e: 1, f: 1 });
+    expect(cycle.some((x, i) => i > 0 && x === cycle[i - 1])).toBe(false);
+    expect(weightedCycle([{ item: "x", weight: 0 }])).toEqual([]);
+  });
+
+  it("gives each playbook ICP its priority share, and rotates each ICP through its markets", () => {
+    const plans = Array.from({ length: 200 }, (_, slot) => planSearch(PLAYBOOK, config, 1000 + slot)!);
+    const perIcp = tally(plans.map((p) => p.icp.slug));
+    expect(Object.fromEntries(perIcp)).toEqual({
+      "real-estate": 60,
+      "interior-design": 60,
+      solar: 40,
+      "hvac-home-services": 20,
+      "service-businesses": 10,
+      "ecommerce-dtc": 10,
+    });
+    // Real estate (UAE, UK, USA): UAE & GCC 50%, USA 30%, UK 20%.
+    const realEstate = tally(plans.filter((p) => p.icp.slug === "real-estate").map((p) => p.market));
+    expect(Object.fromEntries(realEstate)).toEqual({ gcc: 30, us: 18, uk: 12 });
+    // HVAC is USA & UK only: 30:20.
+    const hvac = tally(plans.filter((p) => p.icp.slug === "hvac-home-services").map((p) => p.market));
+    expect(Object.fromEntries(hvac)).toEqual({ us: 12, uk: 8 });
+    // A GCC run targets every GCC country the ICP lists.
+    const gccService = plans.find((p) => p.icp.slug === "service-businesses" && p.market === "gcc");
+    expect(gccService?.countries).toEqual(["AE", "SA", "QA", "KW", "BH", "OM"]);
+    expect(gccService?.marketLabel).toBe("UAE & GCC");
+  });
+
+  it("follows the source's own weights; 0 switches an ICP or a market off", () => {
+    const custom = aiSearchConfigSchema.parse({ icp_weights: { solar: 0, "real-estate": 100 }, market_weights: { us: 0, uk: 0 } });
+    const plans = Array.from({ length: 100 }, (_, slot) => planSearch(PLAYBOOK, custom, slot)!);
+    expect(plans.some((p) => p.icp.slug === "solar")).toBe(false);
+    expect(plans.filter((p) => p.icp.slug === "real-estate").every((p) => p.market === "gcc")).toBe(true);
+    // An ICP with only switched-off markets is still searched, across all its countries.
+    const hvac = plans.find((p) => p.icp.slug === "hvac-home-services");
+    expect(hvac?.countries).toEqual(["US", "GB"]);
+    expect(planRun(PLAYBOOK, 0, { icpWeights: Object.fromEntries(PLAYBOOK.map((i) => [i.slug, 0])) })).toBeNull();
+    expect(planSearch([], config, 0)).toBeNull();
+    // Shares shown in the editor.
+    expect(icpShares(PLAYBOOK, undefined).get("real-estate")).toBeCloseTo(0.3);
+    // ICPs the playbook doesn't know get a middle weight.
+    expect(planSearch(TEST_ICPS, config, 0)).not.toBeNull();
+  });
+
+  it("advances one step per interval, and every minute for Run now", () => {
+    const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    expect(runSlot(at(180), 180) - runSlot(NOW, 180)).toBe(1);
+    expect(runSlot(at(1), 180, true) - runSlot(NOW, 180, true)).toBe(1);
+  });
+
+  it("names only the cities in this run's market", () => {
+    const realEstate = bySlug("real-estate");
+    const gcc = { icp: realEstate, market: "gcc" as const, marketLabel: "UAE & GCC", countries: ["AE"] };
+    const uk = { icp: realEstate, market: "uk" as const, marketLabel: "UK", countries: ["GB"] };
+    const us = { icp: realEstate, market: "us" as const, marketLabel: "USA", countries: ["US"] };
+    expect(citiesForPlan(gcc)).toEqual(["Dubai", "Abu Dhabi", "Sharjah", "Ras Al Khaimah"]);
+    expect(citiesForPlan(uk)).toEqual(["London", "Manchester"]);
+    expect(citiesForPlan(us)).toEqual([]);
+    const prompt = buildSearchPrompt(uk, config, NOW);
+    expect(prompt).toContain("This run's market: UK — countries: GB; cities: London, Manchester");
+    expect(prompt.split("\n").find((l) => l.startsWith("This run's market"))).not.toContain("Dubai");
   });
 
   it("keeps only URLs that came back from the search, with the cited text as evidence", () => {
@@ -90,8 +169,10 @@ describe("AI web search", () => {
   });
 
   it("builds a prompt from the ICP and blocks forbidden platforms", () => {
-    const prompt = buildSearchPrompt(TEST_ICPS[0], { ...config, focus: "Texas and Florida" }, NOW);
+    const plan = { icp: TEST_ICPS[0], market: "us" as const, marketLabel: "USA", countries: ["US"] };
+    const prompt = buildSearchPrompt(plan, { ...config, focus: "Texas and Florida" }, NOW);
     expect(prompt).toContain("Solar — USA");
+    expect(prompt).toContain("This run's market: USA — countries: US");
     expect(prompt).toContain("last 7 days (today is 2026-12-08)");
     expect(prompt).toContain("Texas and Florida");
     for (const d of ["linkedin.com", "facebook.com", "instagram.com", "upwork.com", "x.com", "reddit.com"]) {
@@ -129,6 +210,17 @@ describe("AI web search", () => {
       expect(await aiSearchConnector.fetch(config, low)).toEqual([]);
     });
 
+    it("says clearly why there is nothing to search for", async () => {
+      const ai = { remainingBudgetUsd: 20, webSearch: async () => { throw new Error("must not be called"); } };
+      await expect(aiSearchConnector.fetch(config, base({ ai, icps: [] }))).rejects.toThrow(/no active ICPs/);
+      const off = TEST_ICPS.map((icp) => ({ ...icp, is_active: false }));
+      await expect(aiSearchConnector.fetch(config, base({ ai, icps: off }))).rejects.toThrow(/no active ICPs/);
+      const picked = aiSearchConfigSchema.parse({ icps: ["not-an-icp"] });
+      await expect(aiSearchConnector.fetch(picked, base({ ai }))).rejects.toThrow(/None of the ICPs picked/);
+      const zero = aiSearchConfigSchema.parse({ icp_weights: Object.fromEntries(TEST_ICPS.map((i) => [i.slug, 0])) });
+      await expect(aiSearchConnector.fetch(zero, base({ ai }))).rejects.toThrow(/share of 0/);
+    });
+
     it("asks Claude for one ICP, with forbidden sites blocked, and returns verified findings", async () => {
       const calls: WebSearchRequest[] = [];
       const ctx = base({
@@ -145,11 +237,18 @@ describe("AI web search", () => {
           },
         },
       });
-      const signals = await aiSearchConnector.fetch(config, ctx);
+      const signals = await aiSearchConnector.fetch(config, { ...ctx, icps: PLAYBOOK, manual: true });
       expect(calls).toHaveLength(1);
       expect(calls[0].maxSearches).toBe(3);
       expect(calls[0].blockedDomains).toContain("linkedin.com");
+      expect(calls[0].system).toContain("end-to-end customer acquisition");
+      // The run names its ICP and market, and Claude's location follows the market.
+      const plan = planSearch(PLAYBOOK, config, runSlot(NOW, 180, true))!;
+      expect(ctx.logs[0]).toContain(`Searching for ${plan.icp.name} in ${plan.marketLabel}`);
+      expect(calls[0].country).toBe(plan.countries[0]);
+      expect(calls[0].prompt).toContain(`Target profile: ${plan.icp.name}`);
       expect(signals).toHaveLength(1);
+      expect(signals[0].extra).toMatchObject({ icp_hint: plan.icp.slug, market: plan.market });
       expect(ctx.logs.at(-1)).toMatch(/3 searches \(\$0\.041\): 1 possible leads/);
     });
   });

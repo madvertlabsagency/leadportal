@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { aiSearchConfigSchema } from "@/connectors/ai-search";
 import { PoliteHttp } from "@/connectors/http";
 import { getConnector } from "@/connectors/registry";
 import { ConnectorConfigError, type ConnectorAi, type ConnectorLogEntry, type RawSignal } from "@/connectors/types";
@@ -38,25 +37,6 @@ export type SourceRunResult = {
   inserted: number;
   error?: string;
 };
-
-/**
- * Sources the app adds by itself (no SQL needed), e.g. after an update that brings a new connector.
- * Existing rows are never touched, so people's own settings stay.
- */
-export const BUILT_IN_SOURCES = [
-  {
-    kind: "ai_search",
-    name: "AI web search",
-    is_enabled: true,
-    run_every_minutes: 180,
-    config: aiSearchConfigSchema.parse({}),
-  },
-];
-
-export async function ensureBuiltInSources(db: SupabaseClient): Promise<void> {
-  const { error } = await db.from("sources").upsert(BUILT_IN_SOURCES, { onConflict: "kind,name", ignoreDuplicates: true });
-  if (error) log.warn("collect.builtin_sources_failed", { error: error.message });
-}
 
 async function recordSearchUsage(db: SupabaseClient, usage: WebSearchUsage) {
   const { error } = await db.from("ai_usage").insert({
@@ -123,6 +103,7 @@ async function runOne(
   db: SupabaseClient,
   source: z.infer<typeof sourceRowSchema>,
   deadline: number,
+  manual: boolean,
 ): Promise<SourceRunResult> {
   const entries: ConnectorLogEntry[] = [];
   const addLog = (level: ConnectorLogEntry["level"], message: string) => {
@@ -157,6 +138,7 @@ async function runOne(
       ai: aiAccess?.ai ?? null,
       aiUnavailableReason: aiAccess?.reason ?? null,
       runEveryMinutes: source.run_every_minutes,
+      manual,
     });
     fetched = signals.length;
 
@@ -239,7 +221,7 @@ export async function collectDueSources(
     const source = rows[0];
     const budget = getConnector(source.kind)?.timeBudgetMs ?? perSource;
     const end = Math.max(options.deadline, options.hardDeadline ?? options.deadline) - 5_000;
-    results.push(await runOne(db, source, Math.min(end, Date.now() + budget)));
+    results.push(await runOne(db, source, Math.min(end, Date.now() + budget), Boolean(options.sourceId)));
     if (options.sourceId) break;
   }
   return results;

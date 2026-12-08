@@ -97,7 +97,7 @@ Expect this to take about 15 minutes.
 2. Open the file [`supabase/setup.sql`](supabase/setup.sql) from this project, copy
    **all** of it, paste it into the editor and click **Run**.
 3. You should see "Success. No rows returned". This created every table, the security
-   rules, the three starting ICPs, the source list and the default settings.
+   rules, the six starting ICPs, the source list and the default settings.
 
 Run it **once**. If it is run again by mistake, it stops at the first "already exists"
 error and changes nothing. It also records its migrations, so if you connect Supabase
@@ -233,8 +233,21 @@ step 7).
 ## 5. Edit your ICPs
 
 Nothing about the target customers is hard-coded. Each ICP (ideal customer profile)
-is a row you can change. There are three to start: **Solar — USA**, **Interior
-Design — UAE** and **Real Estate — UAE**.
+is a row you can change. There are six to start, taken from the Madvert ICP playbook:
+
+| ICP | Markets | Share of AI searches |
+| --- | --- | --- |
+| Real Estate | Dubai / UAE, UK, USA | 30% |
+| Interior Design & Fit-Out | Dubai / UAE, USA, UK | 30% |
+| Solar & Renewable Energy | USA, UK, UAE | 20% |
+| HVAC & Home Improvement | USA, UK | 10% |
+| Other Service Businesses | UAE & GCC, USA, UK | 5% |
+| eCommerce & DTC Brands | UAE & GCC, USA, UK | 5% |
+
+If the ICP list is ever completely empty (for example, the starting data was never
+loaded), the portal adds these six by itself the next time it runs or a page opens.
+Nothing you have changed is ever overwritten. To stop using an ICP, switch it off
+(`is_active`) rather than deleting it.
 
 The Settings screen arrives in Phase 6. Until then, edit them in Supabase:
 **Table Editor → icps**.
@@ -317,14 +330,20 @@ schedule, using a secret token it keeps in Supabase Vault. There is nothing to c
 Each source still runs only as often as its own **Check every** setting. The panel
 shows when the last automatic run happened.
 
-**AI web search starts with it.** Every 3 hours it takes the next ICP in turn (Solar USA,
-then Interior Design UAE, then Real Estate UAE) and runs up to 3 web searches for fresh
-posts from the last 7 days. It keeps only links the search really returned, uses the
+**AI web search starts with it.** Every 3 hours it picks one ICP and one market and runs
+up to 3 web searches for fresh posts from the last 7 days. ICPs take turns by priority
+(Real Estate and Interior Design 30% each, Solar 20%, HVAC 10%, Other services and
+eCommerce 5% each), and each ICP's turns are split by market: **UAE & GCC 50%, USA 30%,
+UK 20%** (only the markets that ICP covers). It looks for businesses that need what
+Madvert sells: more or better leads, fewer missed calls, a CRM or follow-up system, a
+website that converts, lower ad costs, an agency, or a marketer to hire. It keeps only links the search really returned, uses the
 exact text the search quoted from the page as evidence, and never uses LinkedIn,
 Facebook, Instagram, Upwork, X or Reddit. Each find then goes through the normal
 duplicate and AI checks. To try it straight away, use **Source health → AI web search
-→ Run now**. To change how often it runs, how many searches, which ICPs or an extra
-direction ("focus on Texas"), use **Edit**, which also shows the monthly cost.
+→ Run now** (pressing it again a minute later searches the next ICP or market). To change
+how often it runs, how many searches, the **ICP priorities** (Off switches one off), the
+**market split** or an extra direction ("focus on Texas"), use **Edit**, which also shows
+each ICP's share and the monthly cost.
 
 *Optional:* to run collection from somewhere else (Vercel Cron, an uptime monitor),
 add a long random `CRON_SECRET` in Vercel. Then call
@@ -393,8 +412,9 @@ Only capture public business posts. Never paste private messages or personal det
    recommendations?"* Click **Check & save**. You should see **New lead saved**, and
    the lead appears in the Live Feed in a second or two.
 2. **AI web search:** go to **Source health → AI web search → Run now**. It takes up
-   to a minute. A new line appears under **Recent runs**: click it to see which ICP was
-   searched and how many possible leads were found. They show up in the Live Feed once
+   to a minute. A new line appears under **Recent runs**: click it to see which ICP and
+   market were searched (for example "Searching for Real Estate in UAE & GCC") and how
+   many possible leads were found. They show up in the Live Feed once
    checked, usually within one or two runs.
 3. **Automatic:** after 10–20 minutes, **Automatic collection** shows
    "Last run … ago".
@@ -536,6 +556,8 @@ These are built into the system, not just guidelines:
 | A feed shows "robots.txt does not allow automated access" | That site asks bots to stay away, so the portal does. Remove the feed or use another one. |
 | A source switched itself off | It failed 12 runs in a row. Read the red error on its card, fix the feed, and switch it back on. |
 | "Run now" is greyed out | The server needs `SUPABASE_SECRET_KEY` (step 2.6), and you must be a manager or admin. |
+| AI web search says "There are no active ICPs to search for" | The portal adds the six starting ICPs by itself when the list is empty, so press **Run now** once more. If it still says so, every ICP is switched off: in Supabase **Table Editor → icps**, set `is_active` to true on at least one. |
+| AI web search says "None of the ICPs picked…" or "share of 0" | Open **Edit** on the AI web search card and give at least one ICP a priority above Off. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---
@@ -561,7 +583,8 @@ src/app/                 routes: (portal)/ feed, capture/, sources/, team/, acco
 src/app/api/cron/tick/   scheduled entry point: collect due sources, then process the queue
 src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
 src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
-src/lib/sources/         Source health data; src/lib/capture/ manual capture data
+src/lib/sources/         Source health data, AI search rotation (ai-search-plan.ts); src/lib/capture/ manual capture data
+src/lib/setup/           starter ICPs/sources/settings added automatically to an empty database
 src/components/feed/     Live Feed UI: lead card, contact row, score badge, toolbar
 src/components/sources/  Source health board and source editor; src/components/capture/ capture + bookmarklet
 src/components/ui/       design-system primitives (button, badge, tooltip…)
@@ -570,7 +593,7 @@ src/lib/feed/            feed data sources (Supabase realtime + demo), filters, 
 src/lib/supabase/        browser / server / admin clients and session refresh
 src/config/              app and AI model configuration
 supabase/migrations/     SQL migrations (schema, security, automation, team, pipeline)
-supabase/seed.sql        starting ICPs, sources, settings
+supabase/seed.sql        starting ICPs, sources, settings (the app adds the same from src/lib/setup/ when empty)
 supabase/setup.sql       generated: migrations + seed in one paste-able file
 scripts/                 fake lead generator, SQL bundler, database test runner
 e2e/                     Playwright tests
