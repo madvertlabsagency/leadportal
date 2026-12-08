@@ -15,7 +15,7 @@ export type CurrentMember = {
 };
 
 const DEMO_MEMBER: CurrentMember = {
-  id: "demo-user",
+  id: "00000000-0000-4000-8000-000000000001",
   email: "demo@madvertlabs.example",
   fullName: "Demo Admin",
   role: "admin",

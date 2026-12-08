@@ -12,7 +12,7 @@ quoted word for word with a link to the source. It never builds cold lists.
 
 | Phase | What it delivers | Status |
 | --- | --- | --- |
-| 1 | Project setup, database, sign-in, starting ICPs, Live Feed with realtime | ✅ Done |
+| 1 | Project setup, database, sign-in (password or email link), Team page, starting ICPs, Live Feed with realtime | ✅ Done |
 | 2 | Connector framework (Reddit, RSS, Google Alerts, manual capture), AI classification, dedupe | Next |
 | 3 | Enrichment, scoring, full contact row | |
 | 4 | Lead detail, AI outreach drafts, pipeline, tasks, assignment | |
@@ -98,16 +98,28 @@ Expect this to take about 15 minutes.
 3. You should see "Success. No rows returned". This created every table, the security
    rules, the three starting ICPs, the source list and the default settings.
 
-It is safe to run `setup.sql` again later: it never deletes your data.
+Run it **once**. If it is run again by mistake, it stops at the first "already exists"
+error and changes nothing. It also records its migrations, so if you connect Supabase
+to GitHub (**Integrations → GitHub**), later database updates can be applied
+automatically without re-running these.
 
-### 2.3 Invite yourself as the first admin
+### 2.3 Create your admin account
 
 Sign-in is **invite-only**. The database itself refuses anyone whose email was not
-invited. In a new SQL query run this, with your own work email:
+invited.
 
-```sql
-insert into public.team_invites (email, role) values ('you@yourcompany.com', 'admin');
-```
+1. In a new SQL query, run this with your own email:
+
+   ```sql
+   insert into public.team_invites (email, role) values ('you@yourcompany.com', 'admin');
+   ```
+
+2. Open **Authentication → Users → Add user → Create new user**. Enter the same email
+   and a password, tick **Auto Confirm User** and click **Create user**.
+
+You can now sign in with that email and password. Everyone else is added from the
+portal's **Team** page (step 4). Change your password any time from **Account**:
+click your name at the bottom of the sidebar.
 
 ### 2.4 Sign-in settings
 
@@ -119,11 +131,12 @@ insert into public.team_invites (email, role) values ('you@yourcompany.com', 'ad
 2. Keep **email sign-in** turned on and leave "Allow new users to sign up" **on**.
    Uninvited people are still blocked: the invite check in step 2.3 does that.
 
-### 2.5 Email delivery (do this before inviting the team)
+### 2.5 Email delivery (optional: only for "Email link" sign-in)
 
-Supabase's built-in email sender is only for testing. It is heavily rate-limited and
-may only deliver to your own Supabase account's addresses. For real use, connect a
-free sender such as **Resend**:
+Passwords work without any email setup. To also let people sign in with an emailed
+link, connect an email sender. Supabase's built-in sender is only for testing: it is
+heavily rate-limited and may only deliver to your own Supabase account's addresses. For
+real use, connect a free sender such as **Resend**:
 
 1. Create a Resend account, verify your domain and create an API key.
 2. In Supabase open **Authentication → Emails → SMTP Settings**, turn on custom SMTP
@@ -158,8 +171,8 @@ link in the template to:
 > email or code, and never give it a `NEXT_PUBLIC_` name. `.env.local` is already
 > excluded from git.
 
-3. Restart `npm run dev`, open <http://localhost:3000>, enter your email and click the
-   link in the email. You land on the Live Feed. It is empty until leads arrive.
+3. Restart `npm run dev`, open <http://localhost:3000> and sign in with the email and
+   password from step 2.3. You land on the Live Feed. It is empty until leads arrive.
 
 ---
 
@@ -184,26 +197,35 @@ npm run fake:clear
 
 ---
 
-## 4. Invite your team
+## 4. Add your team
 
-The Team screen arrives in Phase 4. For now, add people in the SQL Editor:
+Admins open **Team** in the sidebar and click **Add teammate**:
 
-```sql
-insert into public.team_invites (email, role) values
-  ('sara@yourcompany.com', 'sdr'),
-  ('omar@yourcompany.com', 'manager');
-```
+1. Enter their name and work email and pick a role.
+2. Keep **Set a password**. A strong temporary password is generated for you.
+3. Click **Add to team**, then **Copy details** and send them the sign-in details
+   privately, for example on WhatsApp.
 
-They then sign in at the portal with that email.
+They sign in straight away and can change the password from **Account**.
+
+The other option, **Email link**, only invites the email; they then sign in with an
+emailed link (needs step 2.5).
+
+On the Team page an admin can also:
+
+- change someone's role,
+- set a new password if someone forgets theirs (the key icon),
+- deactivate someone, which signs them out and blocks sign-in while keeping their
+  history. Reactivate them any time.
+
+Adding people with a password needs `SUPABASE_SECRET_KEY` on the server (step 2.6 and
+step 6).
 
 | Role | Can do |
 | --- | --- |
 | **SDR** | See leads; claim unowned leads; work their own leads. Cannot take another rep's lead or see do-not-contact leads. |
 | **Manager** | Everything an SDR can, plus assign or reassign leads, override locks, edit ICPs and sources, and see AI usage. |
-| **Admin** | Everything, plus change settings, roles and invites. |
-
-To remove someone, set `is_active = false` on their row in **Table Editor →
-team_members**.
+| **Admin** | Everything, plus change settings, the team, roles and passwords. |
 
 ---
 
@@ -236,7 +258,11 @@ To add a new ICP, insert a new row: copy an existing one and change the values.
    GitHub).
 2. Sign in at <https://vercel.com> with GitHub → **Add New → Project** → import the
    repository. Keep the defaults.
-3. Under **Environment Variables**, add the same three values as in `.env.local`.
+3. Under **Environment Variables**, add the same three values as in `.env.local`
+   (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
+   `SUPABASE_SECRET_KEY`). Mark the secret key **Sensitive**. Another way: in Supabase
+   go to **Integrations → Vercel** and link this Vercel project, which copies the keys
+   across automatically. Make sure it is linked to the right Vercel project.
 4. Click **Deploy**. When it finishes, copy your address (for example
    `https://madvert-leads.vercel.app`).
 5. Back in Supabase **Authentication → URL Configuration**, set **Site URL** to that
@@ -323,6 +349,7 @@ These are built into the system, not just guidelines:
 
 | Problem | Fix |
 | --- | --- |
+| "Wrong email or password" | Check for typos. An admin can set a new password on the Team page (key icon). |
 | "This email isn't on the Madvert team list yet" | The email has no invite. Run the `team_invites` insert (step 2.3 or 4) with the exact address. |
 | "That sign-in link has expired or was already used" | Links expire and work only once. Request a new one, in the same browser (or set up the template in 2.5). |
 | No sign-in email arrives | Check spam, then set up custom SMTP (step 2.5). The built-in sender is very limited. |
@@ -350,7 +377,7 @@ npm run db:bundle    # regenerate supabase/setup.sql after editing migrations or
 ```
 
 ```
-src/app/                 routes: (portal)/ feed, login/, auth/callback, auth/signout
+src/app/                 routes: (portal)/ feed, team/, account/; login/, auth/callback, auth/signout
 src/components/feed/     Live Feed UI: lead card, contact row, score badge, toolbar
 src/components/ui/       design-system primitives (button, badge, tooltip…)
 src/lib/leads/           scoring, contact channels, formatting, feed row parsing

@@ -59,7 +59,14 @@ small `SECURITY DEFINER` helpers (`is_team_member()`, `is_manager()`, `is_admin(
 wrapped in `(select …)` so Postgres evaluates them once per query.
 
 - **Invite-only sign-up.** A trigger on `auth.users` rejects any email that is not in
-  `team_invites` (`MADVERT_NOT_INVITED`). Invited users get their role automatically.
+  `team_invites` (`MADVERT_NOT_INVITED`). Invited users get their role and name from
+  the invite automatically.
+- **Sign-in.** Email + password is the default; an emailed magic link is the
+  alternative. Admins add people from the Team page. A server action checks the
+  caller is an admin, writes the invite through RLS, then creates the account with
+  the secret key (`auth.admin.createUser`, pre-confirmed), so no email delivery is
+  needed. Deactivating someone sets `is_active = false`, which removes all data access
+  through RLS at once, and also bans the auth user so no new session can start.
 - **Leads.** Every active member can read leads. Leads on the do-not-contact list are
   visible to managers only. An SDR can update a lead only if it is unowned or theirs,
   and cannot hand it to someone else. Managers can reassign and override locks.

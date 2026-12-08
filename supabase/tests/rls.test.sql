@@ -132,6 +132,14 @@ begin
   get diagnostics n = row_count;
   assert n = 1, 'SDR can edit their own name';
 
+  -- Invites are admin-only
+  assert (select count(*) from public.team_invites) = 0, 'SDR cannot see invites';
+  begin
+    insert into public.team_invites (email, role) values ('friend@madvert.test', 'admin');
+    raise exception 'SDR created an invite';
+  exception when insufficient_privilege then null;
+  end;
+
   -- Manual signal capture must be attributed to yourself
   insert into public.raw_signals (source_kind, url, url_hash, body, captured_by)
   values ('manual', 'https://example.com/p/1', 'hash-1', 'Need more solar leads',
@@ -200,10 +208,39 @@ begin
   update public.settings set value = value || '{"monthly_budget_usd": 30}'::jsonb where key = 'ai';
   get diagnostics n = row_count;
   assert n = 1, 'admin can change settings';
-  insert into public.team_invites (email, role) values ('newrep@madvert.test', 'sdr');
+  insert into public.team_invites (email, role, full_name, invited_by)
+    values ('newrep@madvert.test', 'sdr', 'Priya Nair', '00000000-0000-0000-0000-00000000000a');
+  assert (select count(*) from public.team_invites) = 5, 'admin sees every invite';
+  insert into public.team_invites (email, role) values ('typo@madvert.test', 'sdr');
+  delete from public.team_invites where email = 'typo@madvert.test' and accepted_at is null;
+  get diagnostics n = row_count;
+  assert n = 1, 'admin can revoke an invite';
   update public.team_members set role = 'manager' where id = '00000000-0000-0000-0000-000000000002';
   get diagnostics n = row_count;
   assert n = 1, 'admin can change roles';
+  update public.team_members set is_active = false where id = '00000000-0000-0000-0000-000000000002';
+  get diagnostics n = row_count;
+  assert n = 1, 'admin can deactivate a member';
+end $$;
+reset role;
+
+-- An admin-created account (service role) picks up the name and role from the invite.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000003', 'newrep@madvert.test');
+do $$
+begin
+  assert (select full_name from public.team_members where email = 'newrep@madvert.test') = 'Priya Nair',
+    'name comes from the invite';
+  assert (select role from public.team_members where email = 'newrep@madvert.test') = 'sdr', 'role comes from the invite';
+end $$;
+
+-- A deactivated member loses all access immediately.
+set request.jwt.claim.sub to '00000000-0000-0000-0000-000000000002';
+set role authenticated;
+do $$
+begin
+  assert not public.is_team_member(), 'deactivated member is not a team member';
+  assert (select count(*) from public.leads) = 0, 'deactivated member sees no leads';
+  assert (select count(*) from public.team_members) = 0, 'deactivated member sees no team';
 end $$;
 reset role;
 

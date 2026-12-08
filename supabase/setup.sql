@@ -829,6 +829,50 @@ begin
 end;
 $$;
 
+-- >>> migrations/20261209000001_team_admin.sql
+-- =====================================================================
+-- Team management from the portal: invites carry the person's name, so
+-- the member row gets it whether they first sign in with a password the
+-- admin set or with an email link.
+-- =====================================================================
+
+alter table public.team_invites add column if not exists full_name text
+  check (full_name is null or char_length(full_name) between 1 and 80);
+
+create or replace function public.handle_new_auth_user()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  invite public.team_invites%rowtype;
+begin
+  select * into invite from public.team_invites where email = lower(new.email);
+  if not found then
+    raise exception 'MADVERT_NOT_INVITED: % is not on the team invite list', new.email
+      using errcode = 'P0001';
+  end if;
+
+  insert into public.team_members (id, email, full_name, role)
+  values (
+    new.id,
+    lower(new.email),
+    coalesce(
+      nullif(new.raw_user_meta_data ->> 'full_name', ''),
+      nullif(invite.full_name, ''),
+      initcap(split_part(new.email, '@', 1))
+    ),
+    invite.role
+  )
+  on conflict (id) do nothing;
+
+  update public.team_invites set accepted_at = now() where email = invite.email;
+  return new;
+end;
+$$;
+
+revoke execute on function public.handle_new_auth_user() from public, anon, authenticated;
+
 -- >>> seed.sql
 -- =====================================================================
 -- Seed data: starting ICPs, source connectors and default settings.
@@ -980,3 +1024,15 @@ insert into public.settings (key, value, description) values
   'Brand name and voice used in AI outreach drafts and PDF reports.'
 )
 on conflict (key) do nothing;
+
+-- >>> migration history (lets the Supabase CLI / GitHub integration skip these)
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text not null primary key);
+alter table supabase_migrations.schema_migrations add column if not exists statements text[];
+alter table supabase_migrations.schema_migrations add column if not exists name text;
+insert into supabase_migrations.schema_migrations (version, name) values
+  ('20261208000001', 'core_schema'),
+  ('20261208000002', 'security'),
+  ('20261208000003', 'automation'),
+  ('20261209000001', 'team_admin')
+on conflict (version) do nothing;

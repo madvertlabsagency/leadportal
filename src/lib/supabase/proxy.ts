@@ -43,7 +43,10 @@ export async function updateSession(request: NextRequest) {
     return redirectWithCookies(loginUrl, response);
   }
 
-  if (signedIn && pathname === "/login") {
+  // Signed-in visitors skip the login page, unless they were sent there with an error
+  // (e.g. a deactivated member whose session hasn't expired yet): bouncing them back
+  // to the portal would loop, so let them see the message instead.
+  if (signedIn && pathname === "/login" && !request.nextUrl.searchParams.has("error")) {
     const home = request.nextUrl.clone();
     home.pathname = "/";
     home.search = "";

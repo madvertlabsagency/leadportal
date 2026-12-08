@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Table2,
   Activity,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -21,6 +22,7 @@ export const NAV_MAIN: NavItem[] = [
 ];
 
 export const NAV_WORKSPACE: NavItem[] = [
+  { label: "Team", href: "/team", icon: Users },
   { label: "Source health", href: "/sources", icon: Activity, soon: "Phase 6" },
   { label: "Compliance", href: "/compliance", icon: ShieldCheck, soon: "Phase 6" },
   { label: "Settings", href: "/settings", icon: Settings, soon: "Phase 6" },

@@ -1,4 +1,5 @@
 import { LogOut } from "lucide-react";
+import Link from "next/link";
 import { InitialsAvatar } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentMember } from "@/lib/auth";
@@ -11,13 +12,19 @@ export async function UserCard() {
   if (!member) return null;
   return (
     <div className="flex items-center gap-2.5 rounded-2xl bg-white/70 p-2 ring-1 ring-border">
-      <InitialsAvatar name={member.fullName} className="size-8 text-[12px]" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold">{member.fullName}</p>
-        <p className="truncate text-[11.5px] text-muted-foreground">
-          {ROLE_LABEL[member.role]} · {member.email}
-        </p>
-      </div>
+      <Link
+        href="/account"
+        title="Your account"
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-0.5 transition hover:bg-white"
+      >
+        <InitialsAvatar name={member.fullName} className="size-8 text-[12px]" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold">{member.fullName}</span>
+          <span className="block truncate text-[11.5px] text-muted-foreground">
+            {ROLE_LABEL[member.role]} · {member.email}
+          </span>
+        </span>
+      </Link>
       <form action="/auth/signout" method="post">
         <button
           type="submit"

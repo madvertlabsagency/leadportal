@@ -30,3 +30,13 @@ for f in "${FILES[@]}"; do
   echo "→ $f"
   psql_run -d leadportal_test -f "$f"
 done
+
+# The one-paste bundle must also apply cleanly on its own, and record its migrations.
+echo "→ supabase/setup.sql (fresh database)"
+psql_run -d postgres -c 'create database leadportal_bundle'
+psql_run -d leadportal_bundle -f supabase/tests/_supabase_stubs.sql
+psql_run -d leadportal_bundle -f supabase/setup.sql
+APPLIED="$(psql_run -d leadportal_bundle -tA -c 'select count(*) from supabase_migrations.schema_migrations')"
+EXPECTED="$(ls supabase/migrations/*.sql | wc -l | tr -d ' ')"
+[ "$APPLIED" = "$EXPECTED" ] || { echo "setup.sql recorded $APPLIED of $EXPECTED migrations" >&2; exit 1; }
+echo "setup.sql applies cleanly and records $APPLIED migrations ✔"

@@ -55,7 +55,7 @@ export default function LoginPage() {
             </div>
             <div className="space-y-1.5">
               <h2 className="text-2xl font-semibold tracking-tight">Sign in to the Lead Portal</h2>
-              <p className="text-sm text-muted-foreground">We&apos;ll email you a magic link — no password to remember.</p>
+              <p className="text-sm text-muted-foreground">Use the email and password your admin gave you.</p>
             </div>
           </div>
 
