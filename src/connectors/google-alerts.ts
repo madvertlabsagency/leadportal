@@ -55,6 +55,7 @@ export const googleAlertsConnector: Connector<FeedsConfig> = {
     "Uses the RSS delivery option Google offers for alerts you create in your own Google account. robots.txt is checked before every fetch; if Google disallows it, the run stops and says so.",
   scheduled: true,
   configSchema: googleAlertsConfigSchema,
+  setupProblem: (config) => (config.feeds.length === 0 ? "No alerts yet. Add at least one Google Alert feed in Edit, then switch it on." : null),
   fetch: (config, ctx) =>
     collectFeeds(config, ctx, (item, feed) => {
       const signal = mapItem(item, feed);

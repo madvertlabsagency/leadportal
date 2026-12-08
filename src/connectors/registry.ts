@@ -50,6 +50,24 @@ export const UNAVAILABLE_SOURCES: Record<string, ConnectorInfo> = {
   },
 };
 
+/**
+ * Why a source can't run yet (missing server keys, nothing to read), or null when it is ready.
+ * A source that isn't set up is kept switched off instead of failing on every run.
+ */
+export function notReadyReason(kind: string, rawConfig: unknown, env: Record<string, string | undefined>): string | null {
+  const connector = getConnector(kind);
+  if (!connector || !connector.scheduled) return null;
+  const missing = (connector.requiredEnv ?? []).filter((name) => !env[name]);
+  if (missing.length) {
+    return kind === "reddit"
+      ? `Needs ${missing.join(" and ")} on the server, and Reddit must approve API access first (README step 6.6).`
+      : `Needs ${missing.join(" and ")} on the server (see README).`;
+  }
+  const config = connector.configSchema.safeParse(rawConfig ?? {});
+  if (!config.success) return null; // invalid settings are reported by the run itself
+  return connector.setupProblem?.(config.data) ?? null;
+}
+
 export function connectorInfo(kind: string): (ConnectorInfo & { available: boolean }) | null {
   const c = getConnector(kind);
   if (c) {

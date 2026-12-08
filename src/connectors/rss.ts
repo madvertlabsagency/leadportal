@@ -27,6 +27,8 @@ export const feedsConfigSchema = z.object({
 });
 export type FeedsConfig = z.infer<typeof feedsConfigSchema>;
 
+export const NO_FEEDS = "No feeds yet. Add at least one feed in Edit, then switch it on.";
+
 export type ItemMapper = (item: FeedItem, feed: FeedEntry) => RawSignal | null;
 
 /**
@@ -35,7 +37,7 @@ export type ItemMapper = (item: FeedItem, feed: FeedEntry) => RawSignal | null;
  */
 export async function collectFeeds(config: FeedsConfig, ctx: ConnectorContext, mapItem: ItemMapper): Promise<RawSignal[]> {
   if (config.feeds.length === 0) {
-    throw new ConnectorConfigError("No feeds yet. Add at least one feed URL in Source health → Edit.");
+    throw new ConnectorConfigError(NO_FEEDS);
   }
   const oldest = ctx.now.getTime() - config.max_age_days * 86_400_000;
   const out: RawSignal[] = [];
@@ -96,5 +98,6 @@ export const rssConnector: Connector<FeedsConfig> = {
     "Public feeds are published for automated readers. We still check each site's robots.txt, identify ourselves and read each feed at most once per run.",
   scheduled: true,
   configSchema: feedsConfigSchema,
+  setupProblem: (config) => (config.feeds.length === 0 ? NO_FEEDS : null),
   fetch: (config, ctx) => collectFeeds(config, ctx, mapFeedItem("rss")),
 };

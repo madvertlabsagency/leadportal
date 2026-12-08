@@ -105,6 +105,7 @@ export const redditConnector: Connector<RedditConfig> = {
   requiredEnv: ["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET"],
   scheduled: true,
   configSchema: redditConfigSchema,
+  setupProblem: (config) => (config.subreddits.length === 0 ? "Add at least one subreddit in Edit, then switch it on." : null),
   async fetch(config, ctx) {
     const clientId = ctx.env.REDDIT_CLIENT_ID;
     const secret = ctx.env.REDDIT_CLIENT_SECRET;

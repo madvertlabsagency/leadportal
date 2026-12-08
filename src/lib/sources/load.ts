@@ -2,7 +2,7 @@ import "server-only";
 
 import { connection } from "next/server";
 import { z } from "zod";
-import { connectorInfo } from "@/connectors/registry";
+import { connectorInfo, notReadyReason } from "@/connectors/registry";
 import { requireMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
 import { AI_MODE_LABEL, chooseAiMode, parseAiSettings } from "@/lib/pipeline/settings";
@@ -66,6 +66,7 @@ function toView(row: z.infer<typeof sourceRow>): SourceView {
     lastError: row.last_error,
     consecutiveFailures: row.consecutive_failures,
     missingEnv: (info?.requiredEnv ?? []).filter((name) => !process.env[name]),
+    setupProblem: notReadyReason(row.kind, row.config, process.env),
   };
 }
 
@@ -248,6 +249,7 @@ function demoSources(role: string): SourcesData {
       lastError: null,
       consecutiveFailures: 0,
       missingEnv: [],
+      setupProblem: null,
       ...extra,
     };
   };
@@ -290,6 +292,7 @@ function demoSources(role: string): SourcesData {
     make("00000000-0000-4000-8000-0000000000a3", "reddit", "Reddit — ICP subreddits", {
       runEveryMinutes: 15,
       missingEnv: ["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET"],
+      setupProblem: notReadyReason("reddit", {}, {}),
       config: { subreddits: ["solar", "smallbusiness", "realtors", "dubai"], forhire_hiring_only: true, requires_approval: true },
     }),
     make("00000000-0000-4000-8000-0000000000a4", "manual", "Manual capture & bookmarklet", {

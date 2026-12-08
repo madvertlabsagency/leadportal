@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { HttpError, PoliteHttp, RobotsDisallowedError } from "@/connectors/http";
 import { parseFeed } from "@/connectors/feed-parser";
-import { getConnector } from "@/connectors/registry";
+import { getConnector, notReadyReason } from "@/connectors/registry";
 import { feedEntrySchema } from "@/connectors/rss";
 import { getCurrentMember, type CurrentMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
@@ -37,12 +37,14 @@ export async function setSourceEnabled(input: { id: string; enabled: boolean }):
   if (!g.ok) return g.result;
 
   const supabase = await createSupabaseServerClient();
-  const { data: source } = await supabase.from("sources").select("kind, name").eq("id", parsed.data.id).maybeSingle();
+  const { data: source } = await supabase.from("sources").select("kind, name, config").eq("id", parsed.data.id).maybeSingle();
   if (!source) return { ok: false, error: "Source not found." };
   const connector = getConnector(source.kind as string);
   if (parsed.data.enabled && (!connector || !connector.scheduled) && source.kind !== "manual") {
     return { ok: false, error: "This source has no collector yet, so it can't be switched on." };
   }
+  const notReady = parsed.data.enabled ? notReadyReason(source.kind as string, source.config, process.env) : null;
+  if (notReady) return { ok: false, error: notReady };
   const { error } = await supabase
     .from("sources")
     .update({ is_enabled: parsed.data.enabled, ...(parsed.data.enabled ? { consecutive_failures: 0 } : {}) })

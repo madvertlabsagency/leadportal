@@ -7,6 +7,18 @@ import type { AiUsage } from "./classify-ai";
 export type WebSearchUsage = AiUsage & { searches: number };
 
 /**
+ * Countries the search provider rejected as a location (it doesn't cover every country; the UAE is
+ * one it refuses). Learned at run time so a warm server doesn't ask twice; the prompt still names
+ * the market, so searching without a location only loses local ranking.
+ */
+const unsupportedCountries = new Set<string>(["AE"]);
+
+/** The 400 the API returns for a location the search provider doesn't support. */
+export function isUnsupportedCountryError(err: unknown): boolean {
+  return err instanceof Anthropic.BadRequestError && /country/i.test(err.message);
+}
+
+/**
  * Claude + Anthropic's server-side web_search tool. Searches run on Anthropic's servers; this only
  * sends the prompt and reads back the result blocks, citations and usage. `allowed_callers: direct`
  * keeps results as plain web_search_tool_result blocks so every returned URL can be checked.
@@ -16,17 +28,46 @@ export function createWebSearch(options: {
   model: string;
   deadline: number;
   onUsage: (usage: WebSearchUsage) => Promise<void>;
+  /** For tests. */
+  fetch?: typeof fetch;
 }): (request: WebSearchRequest) => Promise<WebSearchResponse> {
   return async (request) => {
-    const client = new Anthropic({ apiKey: options.apiKey, maxRetries: 0 });
+    const client = new Anthropic({ apiKey: options.apiKey, maxRetries: 0, ...(options.fetch ? { fetch: options.fetch } : {}) });
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: request.prompt }];
-    const tool = {
+    const wanted = request.country?.toUpperCase() ?? null;
+    let country = wanted && !unsupportedCountries.has(wanted) ? wanted : null;
+    let droppedCountry = wanted && !country ? wanted : null;
+    const toolFor = (location: string | null) => ({
       type: "web_search_20260318" as const,
       name: "web_search" as const,
       max_uses: request.maxSearches,
       blocked_domains: request.blockedDomains,
       allowed_callers: ["direct" as const],
-      ...(request.country ? { user_location: { type: "approximate" as const, country: request.country } } : {}),
+      ...(location ? { user_location: { type: "approximate" as const, country: location } } : {}),
+    });
+    const send = async (timeout: number) => {
+      const create = (location: string | null) =>
+        client.messages.create(
+          {
+            model: options.model,
+            max_tokens: 4096,
+            system: request.system,
+            messages,
+            tools: [toolFor(location)],
+            output_config: { effort: "low" },
+          },
+          { timeout },
+        );
+      try {
+        return await create(country);
+      } catch (err) {
+        if (!country || !isUnsupportedCountryError(err)) throw err;
+        // Rejected before any search ran (nothing is billed): remember it and search without a location.
+        unsupportedCountries.add(country);
+        droppedCountry = country;
+        country = null;
+        return create(null);
+      }
     };
 
     const blocks: WebSearchBlock[] = [];
@@ -46,17 +87,7 @@ export function createWebSearch(options: {
       for (let round = 0; round < 3; round++) {
         const timeout = options.deadline - Date.now() - 1_500;
         if (timeout < 5_000) break;
-        const response = await client.messages.create(
-          {
-            model: options.model,
-            max_tokens: 4096,
-            system: request.system,
-            messages,
-            tools: [tool],
-            output_config: { effort: "low" },
-          },
-          { timeout },
-        );
+        const response = await send(timeout);
 
         const u = response.usage;
         const searches = u.server_tool_use?.web_search_requests ?? 0;
@@ -102,6 +133,6 @@ export function createWebSearch(options: {
       if (total.inputTokens || total.searches) await options.onUsage(total);
     }
 
-    return { blocks, searches: total.searches, costUsd: total.costUsd, stopReason };
+    return { blocks, searches: total.searches, costUsd: total.costUsd, stopReason, droppedCountry };
   };
 }

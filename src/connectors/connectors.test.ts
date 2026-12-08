@@ -5,6 +5,7 @@ import { googleAlertsConnector, isGoogleAlertsFeed, unwrapGoogleRedirect } from 
 import { ForbiddenHostError, HttpError, PoliteHttp, retryAfterMs } from "./http";
 import { isAllowedFeedUrl, isForbiddenHost } from "./policy";
 import { mapRedditPost, redditConnector, redditUserAgent } from "./reddit";
+import { notReadyReason } from "./registry";
 import { isAllowed, parseRobots } from "./robots";
 import { feedsConfigSchema, rssConnector } from "./rss";
 import { cleanBody, decodeEntities, parseDate, stripHtml, truncate } from "./text";
@@ -366,5 +367,27 @@ describe("PoliteHttp", () => {
     expect(retryAfterMs("999")).toBe(60_000);
     expect(retryAfterMs(new Date(Date.now() + 2000).toUTCString())).toBeGreaterThan(0);
     expect(retryAfterMs(null)).toBeNull();
+  });
+});
+
+describe("setup checks", () => {
+  const feed = { feeds: [{ url: "https://news.example.com/rss" }] };
+
+  it("says what is missing before a source can run", () => {
+    expect(notReadyReason("rss", { feeds: [] }, {})).toMatch(/No feeds yet/);
+    expect(notReadyReason("rss", feed, {})).toBeNull();
+    expect(notReadyReason("google_alerts", {}, {})).toMatch(/No alerts yet/);
+    expect(notReadyReason("reddit", { subreddits: ["solar"] }, {})).toMatch(/REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET/);
+    const keys = { REDDIT_CLIENT_ID: "id", REDDIT_CLIENT_SECRET: "secret" };
+    expect(notReadyReason("reddit", { subreddits: [] }, keys)).toMatch(/at least one subreddit/);
+    expect(notReadyReason("reddit", { subreddits: ["solar"] }, keys)).toBeNull();
+    expect(notReadyReason("ai_search", {}, {})).toMatch(/ANTHROPIC_API_KEY/);
+    expect(notReadyReason("ai_search", {}, { ANTHROPIC_API_KEY: "k" })).toBeNull();
+  });
+
+  it("ignores sources that never run on a schedule or have no collector", () => {
+    expect(notReadyReason("manual", {}, {})).toBeNull();
+    expect(notReadyReason("x", {}, {})).toBeNull();
+    expect(notReadyReason("nope", {}, {})).toBeNull();
   });
 });

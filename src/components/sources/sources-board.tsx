@@ -15,6 +15,7 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -45,6 +46,12 @@ const usd = (n: number) => (n < 1 ? `$${n.toFixed(n < 0.1 ? 3 : 2)}` : `$${n.toF
 function StatusPill({ source }: { source: SourceView }) {
   if (!source.available) return <Badge variant="neutral">Not built yet</Badge>;
   if (!source.scheduled) return <Badge variant="brand">Always on</Badge>;
+  if (source.setupProblem && source.lastStatus !== "running")
+    return (
+      <Badge className="bg-warm-soft text-warm" data-testid="needs-setup">
+        <Wrench /> Needs setup
+      </Badge>
+    );
   if (source.lastStatus === "running")
     return (
       <Badge variant="brand">
@@ -226,7 +233,9 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
   // Flips instantly; falls back to the saved value by itself if the save fails.
   const [enabled, setEnabled] = useOptimistic(source.isEnabled);
 
-  const canToggle = data.canManage && source.available && source.scheduled && data.mode === "live";
+  // A source that isn't set up can be switched off, but not on.
+  const blockedOn = Boolean(source.setupProblem) && !enabled;
+  const canToggle = data.canManage && source.available && source.scheduled && data.mode === "live" && !blockedOn;
   const feeds = Array.isArray(source.config.feeds) ? source.config.feeds.length : null;
   const subs = Array.isArray(source.config.subreddits) ? source.config.subreddits.length : null;
   const editable = data.canManage && source.available && source.scheduled;
@@ -249,7 +258,11 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
           <p className="mt-0.5 text-[13px] text-muted-foreground">{source.description}</p>
         </div>
         {source.scheduled && source.available ? (
-          <Tooltip content={canToggle ? (enabled ? "Switch off" : "Switch on") : "Managers can switch sources on and off"}>
+          <Tooltip
+            content={
+              blockedOn ? "Set it up first (see the note below)" : canToggle ? (enabled ? "Switch off" : "Switch on") : "Managers can switch sources on and off"
+            }
+          >
             <span>
               <Switch
                 aria-label={`${source.label} on/off`}
@@ -286,17 +299,21 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
         </dl>
       ) : null}
 
-      {source.missingEnv.length ? (
-        <p className="flex items-start gap-2 rounded-xl bg-warm-soft p-2.5 text-[12.5px]">
-          <KeyRound className="mt-0.5 size-3.5 shrink-0 text-warm" />
+      {source.setupProblem ? (
+        <p className="flex items-start gap-2 rounded-xl bg-warm-soft p-2.5 text-[12.5px]" data-testid="setup-problem">
+          {source.missingEnv.length ? (
+            <KeyRound className="mt-0.5 size-3.5 shrink-0 text-warm" />
+          ) : (
+            <Wrench className="mt-0.5 size-3.5 shrink-0 text-warm" />
+          )}
           <span>
-            Needs <span className="font-mono">{source.missingEnv.join(", ")}</span> on the server.
-            {source.kind === "reddit" ? " Reddit must approve API access first (see README)." : ""}
+            {source.setupProblem}
+            {source.isEnabled ? " Until then it switches itself off at its next run." : ""}
           </span>
         </p>
       ) : null}
 
-      {source.lastStatus === "error" && source.lastError ? (
+      {source.lastStatus === "error" && source.lastError && !source.setupProblem ? (
         <p className="flex items-start gap-2 rounded-xl bg-hot-soft p-2.5 text-[12.5px] text-hot" data-testid="source-error">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           <span className="break-words">

@@ -91,6 +91,17 @@ Answer with ONLY a JSON array, no other text, at most 8 items, best first:
 [{"url": "...", "title": "...", "business": "business name or null", "date": "YYYY-MM-DD or null", "quote": "the poster's exact words showing the need, max 25 words", "why": "one short sentence"}]
 Answer [] if nothing qualifies.`;
 
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+/** "AE" → "United Arab Emirates (AE)". */
+function countryName(code: string): string {
+  try {
+    const name = regionNames.of(code);
+    return name && name !== code ? `${name} (${code})` : code;
+  } catch {
+    return code;
+  }
+}
+
 export function buildSearchPrompt(plan: RunPlan<IcpRule>, config: AiSearchConfig, now: Date): string {
   const { icp } = plan;
   const list = (items: string[], n: number) => items.slice(0, n).join(", ") || "any";
@@ -98,7 +109,7 @@ export function buildSearchPrompt(plan: RunPlan<IcpRule>, config: AiSearchConfig
   const where =
     plan.countries.length === 0
       ? `anywhere${icp.geography ? ` (profile says: ${icp.geography})` : ""}`
-      : `${plan.marketLabel} — countries: ${plan.countries.join(", ")}${cities.length ? `; cities: ${list(cities, 8)}` : ""}`;
+      : `${plan.marketLabel} — ${plan.countries.map(countryName).join(", ")}${cities.length ? `; cities: ${list(cities, 8)}` : ""}`;
   return [
     `Target profile: ${icp.name}${icp.description ? ` — ${icp.description}` : ""}`,
     `This run's market: ${where}`,
@@ -296,6 +307,9 @@ export const aiSearchConnector: Connector<AiSearchConfig> = {
       blockedDomains: AI_SEARCH_BLOCKED_DOMAINS,
       country: plan.countries[0] ?? null,
     });
+    if (response.droppedCountry) {
+      ctx.log("info", `Searched without a set location (the search provider doesn't cover ${response.droppedCountry}); the market is named in the request instead.`);
+    }
     if (response.stopReason === "refusal") {
       ctx.log("warn", "Claude declined this search.");
       return [];

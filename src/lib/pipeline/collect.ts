@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { PoliteHttp } from "@/connectors/http";
-import { getConnector } from "@/connectors/registry";
+import { getConnector, notReadyReason } from "@/connectors/registry";
 import { ConnectorConfigError, type ConnectorAi, type ConnectorLogEntry, type RawSignal } from "@/connectors/types";
 import { log } from "@/lib/log";
 import { contentHash, urlHash } from "./normalize";
@@ -109,6 +109,17 @@ async function runOne(
   const addLog = (level: ConnectorLogEntry["level"], message: string) => {
     if (entries.length < 60) entries.push({ at: new Date().toISOString(), level, message: message.slice(0, 500) });
   };
+
+  // Not set up yet (no feeds, no server keys): keep it switched off instead of failing every run.
+  const notReady = notReadyReason(source.kind, source.config, process.env);
+  if (notReady) {
+    await db
+      .from("sources")
+      .update({ is_enabled: false, last_status: "never", last_error: null, consecutive_failures: 0 })
+      .eq("id", source.id);
+    log.info("collect.source_not_ready", { source: source.kind, name: source.name, reason: notReady });
+    return { sourceId: source.id, kind: source.kind, name: source.name, status: "error", fetched: 0, inserted: 0, error: notReady };
+  }
 
   const run = await db.from("source_runs").insert({ source_id: source.id, status: "running" }).select("id").single();
   if (run.error) throw new Error(`Could not start run log: ${run.error.message}`);

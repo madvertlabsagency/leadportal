@@ -42,6 +42,8 @@ export type WebSearchBlock =
   | { type: "results"; results: { url: string; title: string; pageAge: string | null }[] };
 
 export type WebSearchResponse = {
+  /** Set when the search provider didn't support the requested country, so the search ran without a location. */
+  droppedCountry?: string | null;
   blocks: WebSearchBlock[];
   searches: number;
   costUsd: number;
@@ -97,5 +99,7 @@ export type ConnectorInfo = {
 
 export interface Connector<Config = unknown> extends ConnectorInfo {
   configSchema: z.ZodType<Config>;
+  /** What must be added before this source can run (e.g. "Add at least one feed"), or null when it is ready. */
+  setupProblem?(config: Config): string | null;
   fetch(config: Config, ctx: ConnectorContext): Promise<RawSignal[]>;
 }

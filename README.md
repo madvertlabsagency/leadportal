@@ -554,8 +554,10 @@ These are built into the system, not just guidelines:
 | AI panel says "Rules only: no ANTHROPIC_API_KEY" | Add the key in Vercel and redeploy (step 6.2). |
 | AI panel says the monthly budget is used up | It switches back on next month, or raise `monthly_budget_usd` (step 6.2). |
 | A feed shows "robots.txt does not allow automated access" | That site asks bots to stay away, so the portal does. Remove the feed or use another one. |
-| A source switched itself off | It failed 12 runs in a row. Read the red error on its card, fix the feed, and switch it back on. |
+| A card says **Needs setup** | That source has nothing to read yet (no feeds or subreddits) or the server lacks its key. Do what the amber note says, then switch it on. Until then it stays off instead of showing errors. Only **AI web search** needs no setup. |
+| A source switched itself off | It failed 12 runs in a row, or it isn't set up yet. Read the note on its card, fix it, and switch it back on. |
 | "Run now" is greyed out | The server needs `SUPABASE_SECRET_KEY` (step 2.6), and you must be a manager or admin. |
+| AI web search log says "Searched without a set location" | Normal. Claude's search can't target some countries (such as the UAE) as a location, so it searches with the market named in the request instead. |
 | AI web search says "There are no active ICPs to search for" | The portal adds the six starting ICPs by itself when the list is empty, so press **Run now** once more. If it still says so, every ICP is switched off: in Supabase **Table Editor → icps**, set `is_active` to true on at least one. |
 | AI web search says "None of the ICPs picked…" or "share of 0" | Open **Edit** on the AI web search card and give at least one ICP a priority above Off. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |

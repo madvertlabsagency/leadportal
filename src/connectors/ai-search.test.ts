@@ -122,7 +122,7 @@ describe("AI web search", () => {
     expect(citiesForPlan(uk)).toEqual(["London", "Manchester"]);
     expect(citiesForPlan(us)).toEqual([]);
     const prompt = buildSearchPrompt(uk, config, NOW);
-    expect(prompt).toContain("This run's market: UK — countries: GB; cities: London, Manchester");
+    expect(prompt).toContain("This run's market: UK — United Kingdom (GB); cities: London, Manchester");
     expect(prompt.split("\n").find((l) => l.startsWith("This run's market"))).not.toContain("Dubai");
   });
 
@@ -172,7 +172,7 @@ describe("AI web search", () => {
     const plan = { icp: TEST_ICPS[0], market: "us" as const, marketLabel: "USA", countries: ["US"] };
     const prompt = buildSearchPrompt(plan, { ...config, focus: "Texas and Florida" }, NOW);
     expect(prompt).toContain("Solar — USA");
-    expect(prompt).toContain("This run's market: USA — countries: US");
+    expect(prompt).toContain("This run's market: USA — United States (US)");
     expect(prompt).toContain("last 7 days (today is 2026-12-08)");
     expect(prompt).toContain("Texas and Florida");
     for (const d of ["linkedin.com", "facebook.com", "instagram.com", "upwork.com", "x.com", "reddit.com"]) {

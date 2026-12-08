@@ -21,6 +21,8 @@ export type SourceView = {
   consecutiveFailures: number;
   /** Env vars this connector needs that the server does not have. */
   missingEnv: string[];
+  /** What must be added before it can run (feeds, server keys…), or null when ready. */
+  setupProblem: string | null;
 };
 
 export type RunView = {

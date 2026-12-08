@@ -18,6 +18,11 @@ test.describe("Source health (demo mode)", () => {
     await expect(cards.first()).toBeVisible();
     expect(await cards.count()).toBeGreaterThanOrEqual(4);
     await expect(page.locator('[data-testid="source-card"][data-kind="google_alerts"]')).toBeVisible();
+    // A source that isn't set up says what's missing and can't be switched on.
+    const reddit = page.locator('[data-testid="source-card"][data-kind="reddit"]');
+    await expect(reddit.getByTestId("needs-setup")).toBeVisible();
+    await expect(reddit.getByTestId("setup-problem")).toContainText("REDDIT_CLIENT_ID");
+    await expect(reddit.getByRole("switch")).toBeDisabled();
     // Paid / not-built sources are shown but can't be switched on.
     await expect(page.locator('[data-testid="source-card"][data-kind="x"]')).toContainText("Not built yet");
 
