@@ -141,11 +141,15 @@ export async function runSourceNow(input: { id?: string }): Promise<RunNowResult
     if (run?.status === "error") return { ok: false, error: run.error ?? "The run failed." };
     const fetched = summary.sources.reduce((n, s) => n + s.fetched, 0);
     const inserted = summary.sources.reduce((n, s) => n + s.inserted, 0);
+    const researched = summary.enrichment?.attempted ?? 0;
+    const contacts = researched ? ` Researched ${researched} compan${researched === 1 ? "y" : "ies"} for contacts.` : "";
     return {
       ok: true,
-      message: run
-        ? `${run.name}: ${fetched} items, ${inserted} new. ${summary.processed.accepted} new lead${summary.processed.accepted === 1 ? "" : "s"}.`
-        : `Processed the queue: ${summary.processed.accepted} new lead${summary.processed.accepted === 1 ? "" : "s"}, ${summary.processed.rejected} filtered out.`,
+      message:
+        (run
+          ? `${run.name}: ${fetched} items, ${inserted} new. ${summary.processed.accepted} new lead${summary.processed.accepted === 1 ? "" : "s"}.`
+          : `Processed the queue: ${summary.processed.accepted} new lead${summary.processed.accepted === 1 ? "" : "s"}, ${summary.processed.rejected} filtered out.`) +
+        contacts,
       fetched,
       inserted,
       accepted: summary.processed.accepted,

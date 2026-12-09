@@ -74,4 +74,23 @@ export type SourcesData = {
   };
   scheduler: SchedulerView | null;
   icps: { slug: string; name: string }[];
+  enrichment: EnrichmentView;
+};
+
+/** Contact enrichment (Phase 3): companies' public websites read for business contact details. */
+export type EnrichmentView = {
+  enabled: boolean;
+  /** Companies whose website was read. */
+  enriched: number;
+  /** Companies with a lead, not looked at yet. */
+  waiting: number;
+  noWebsite: number;
+  withEmail: number;
+  withPhone: number;
+  decisionMakers: number;
+  searchesToday: number;
+  maxSearchesPerDay: number;
+  webSearch: boolean;
+  aiPeople: boolean;
+  guessEmails: boolean;
 };

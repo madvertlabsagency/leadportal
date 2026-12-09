@@ -182,5 +182,11 @@ insert into public.settings (key, value, description) values
   '{"name": "Madvert Labs", "tagline": "Digital Marketing & Growth Systems",
     "voice": "Friendly, direct and specific. Reference their exact post naturally, offer one concrete idea, no hype."}'::jsonb,
   'Brand name and voice used in AI outreach drafts and PDF reports.'
+),
+(
+  'enrichment',
+  '{"enabled": true, "guess_emails": true, "ai_people": true, "web_search": true,
+    "max_searches_per_day": 10, "max_pages_per_site": 5}'::jsonb,
+  'Contact enrichment from public company websites: email guesses, AI team-page reading, web search fallback and its daily cap.'
 )
 on conflict (key) do nothing;

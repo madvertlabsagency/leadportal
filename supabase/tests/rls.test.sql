@@ -25,7 +25,7 @@ begin
   assert (select count(*) from public.team_invites where accepted_at is not null) = 4, 'invites marked accepted';
   assert (select count(*) from public.icps) = 6, 'six seeded ICPs';
   assert (select count(*) from public.sources) = 9, 'nine seeded sources';
-  assert (select count(*) from public.settings) = 6, 'six seeded settings';
+  assert (select count(*) from public.settings) = 7, 'seven seeded settings';
   assert exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'leads'),
     'leads are published to Realtime';
 end $$;

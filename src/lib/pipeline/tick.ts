@@ -1,6 +1,7 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
+import { enrichPending, type EnrichmentRunSummary } from "@/lib/enrich/run";
 import { ensureStarterData } from "@/lib/setup/starter";
 import { collectDueSources, type SourceRunResult } from "./collect";
 import { currentAiMode, loadPipelineContext, processSignals, type SignalOutcome } from "./process";
@@ -11,6 +12,7 @@ export type TickSummary = {
   durationMs: number;
   sources: SourceRunResult[];
   processed: Record<SignalOutcome["status"], number>;
+  enrichment: EnrichmentRunSummary | null;
   aiMode: string;
   purged: { signals: number; runs: number } | null;
 };
@@ -36,11 +38,20 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
 
   const ctx = await loadPipelineContext(db);
   const processed: TickSummary["processed"] = { accepted: 0, rejected: 0, duplicate: 0, error: 0 };
-  // Keep claiming small batches while there is time and work.
+  // Keep claiming small batches while there is time and work. New signals come first; enrichment
+  // uses whatever is left (most ticks have no new signals, so it catches up on the next one).
   for (let round = 0; round < 8 && deadline - Date.now() > 12_000; round++) {
     const { outcomes, released } = await processSignals(db, { limit: 10, deadline, ctx });
     for (const o of outcomes) processed[o.status]++;
     if (outcomes.length === 0 || released > 0) break;
+  }
+
+  // Enrichment: read the public websites of new leads' companies with the time that is left.
+  let enrichment: EnrichmentRunSummary | null = null;
+  try {
+    enrichment = await enrichPending(db, { deadline: deadline - 2_000, ctx });
+  } catch (err) {
+    log.error("tick.enrichment_failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Housekeeping once a day: drop rejected/duplicate signals older than 30 days.
@@ -60,6 +71,7 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
     durationMs: Date.now() - started,
     sources,
     processed,
+    enrichment,
     aiMode,
     purged,
   };
@@ -75,6 +87,13 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
         sources_failed: sources.filter((s) => s.status === "error").length,
         new_signals: sources.reduce((n, s) => n + s.inserted, 0),
         processed,
+        enrichment: enrichment && {
+          attempted: enrichment.attempted,
+          enriched: enrichment.enriched,
+          no_website: enrichment.noWebsite,
+          failed: enrichment.failed,
+          searches: enrichment.searches,
+        },
         ai_mode: aiMode,
         last_purge_at: purged ? new Date().toISOString() : (previous.last_purge_at ?? null),
       },

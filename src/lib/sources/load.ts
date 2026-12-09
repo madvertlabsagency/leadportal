@@ -5,12 +5,13 @@ import { z } from "zod";
 import { connectorInfo, notReadyReason } from "@/connectors/registry";
 import { requireMember } from "@/lib/auth";
 import { isDemoMode } from "@/lib/env";
+import { parseEnrichmentSettings } from "@/lib/enrich/settings";
 import { AI_MODE_LABEL, chooseAiMode, parseAiSettings } from "@/lib/pipeline/settings";
 import { ensureStarterData } from "@/lib/setup/starter";
 import { BUILT_IN_SOURCES } from "@/lib/setup/starter-data";
 import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { RunView, SchedulerView, SourcesData, SourceView } from "./types";
+import type { EnrichmentView, RunView, SchedulerView, SourcesData, SourceView } from "./types";
 
 const sourceRow = z.object({
   id: z.string(),
@@ -85,7 +86,7 @@ export async function loadSources(): Promise<SourcesData> {
 
   const supabase = await createSupabaseServerClient();
   const canManage = me.role === "admin" || me.role === "manager";
-  const [sourcesRes, runsRes, statsRes, spendRes, aiRes, icpRes, schedRes] = await Promise.all([
+  const [sourcesRes, runsRes, statsRes, spendRes, aiRes, icpRes, schedRes, enrichment] = await Promise.all([
     supabase.from("sources").select(SOURCE_COLUMNS),
     supabase
       .from("source_runs")
@@ -97,6 +98,7 @@ export async function loadSources(): Promise<SourcesData> {
     supabase.from("settings").select("value").eq("key", "ai").maybeSingle(),
     supabase.from("icps").select("slug, name").eq("is_active", true).order("sort_order"),
     canManage ? supabase.rpc("collector_schedule_status") : Promise.resolve({ data: null, error: null }),
+    loadEnrichmentView(supabase),
   ]);
   if (sourcesRes.error) throw new Error(`Couldn't load sources: ${sourcesRes.error.message}`);
 
@@ -178,6 +180,39 @@ export async function loadSources(): Promise<SourcesData> {
     },
     scheduler: canManage ? parseScheduler(schedRes.data) : null,
     icps: z.array(z.object({ slug: z.string(), name: z.string() })).catch([]).parse(icpRows),
+    enrichment,
+  };
+}
+
+/** Head counts only: cheap even with many companies. A failed count shows as 0 rather than breaking the page. */
+async function loadEnrichmentView(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>): Promise<EnrichmentView> {
+  const today = new Date().toISOString().slice(0, 10);
+  const count = (q: PromiseLike<{ count: number | null }>) => Promise.resolve(q).then((r) => r.count ?? 0, () => 0);
+  const companies = () => supabase.from("companies").select("id", { count: "exact", head: true });
+  const [settingsRow, enriched, waiting, noWebsite, withEmail, withPhone, decisionMakers, searchesToday] = await Promise.all([
+    supabase.from("settings").select("value").eq("key", "enrichment").maybeSingle(),
+    count(companies().eq("enrichment->>status", "enriched")),
+    count(supabase.from("companies").select("id, leads!inner(id)", { count: "exact", head: true }).is("enriched_at", null).eq("leads.is_dnc", false)),
+    count(companies().eq("enrichment->>status", "no_website")),
+    count(companies().not("enriched_at", "is", null).not("email", "is", null)),
+    count(companies().not("enriched_at", "is", null).not("phone", "is", null)),
+    count(supabase.from("contacts").select("id", { count: "exact", head: true }).eq("is_decision_maker", true)),
+    count(companies().eq("enrichment->>searched_on", today)),
+  ]);
+  const settings = parseEnrichmentSettings(settingsRow.data?.value);
+  return {
+    enabled: settings.enabled,
+    enriched,
+    waiting,
+    noWebsite,
+    withEmail,
+    withPhone,
+    decisionMakers,
+    searchesToday,
+    maxSearchesPerDay: settings.max_searches_per_day,
+    webSearch: settings.web_search,
+    aiPeople: settings.ai_people,
+    guessEmails: settings.guess_emails,
   };
 }
 
@@ -358,5 +393,19 @@ function demoSources(role: string): SourcesData {
       { slug: "interior-design-uae", name: "Interior Design — UAE" },
       { slug: "real-estate-uae", name: "Real Estate — UAE" },
     ],
+    enrichment: {
+      enabled: true,
+      enriched: 38,
+      waiting: 2,
+      noWebsite: 5,
+      withEmail: 31,
+      withPhone: 35,
+      decisionMakers: 27,
+      searchesToday: 3,
+      maxSearchesPerDay: 10,
+      webSearch: true,
+      aiPeople: true,
+      guessEmails: true,
+    },
   };
 }

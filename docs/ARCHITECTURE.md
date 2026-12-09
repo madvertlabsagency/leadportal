@@ -29,7 +29,8 @@ flowchart LR
 
 Phase 1 shipped everything from `leads` rightwards: the schema, security, the feed UI
 and realtime delivery. Phase 2 adds the left side: connectors, dedupe, the keyword
-screen and AI classification, scheduled by Supabase. Phase 3 adds enrichment.
+screen and AI classification, scheduled by Supabase. Phase 3 adds enrichment (below),
+which runs after classification in the same scheduler tick and re-scores the lead.
 Job boards and HN are planned. Reddit needs approval.
 
 ## Database
@@ -103,11 +104,13 @@ Lead Score (0–100) = intent × freshness × ICP fit × contactability
 | Intent | AI intent score, 0–100 |
 | Freshness | Halves every 72 h, never below 0.35. Unknown post date counts as 0.75. |
 | ICP fit | 1.0 for a country in the ICP, 0.85 if unknown, 0.4 if outside |
-| Contactability | 0.55 + 0.10 per reachable channel, maximum 1.0. A LinkedIn *search* link does not count. |
+| Contactability | 0.55 + 0.10 per reachable channel (email, phone, WhatsApp, LinkedIn profile, website), maximum 1.0. A LinkedIn *search* link and an unverified guessed email (`email_status = guessed`) do not count; an MX-checked guess does. |
 | Tiers | Hot ≥ 75, Warm ≥ 50, otherwise Cold |
 
 Each lead stores its `score_breakdown`, so the portal can show *why* a lead scored as
-it did.
+it did. Leads are scored when saved (from what the post itself gives) and re-scored by
+`src/lib/enrich/rescore.ts` once their company is enriched (`score_breakdown.enriched`),
+and immediately when a new lead joins an already-enriched company.
 
 ## Scheduling collectors
 
@@ -198,11 +201,35 @@ nothing is dropped silently:
    a contact only if a name or a public business email or phone exists. Check the
    do-not-contact list. Insert the scored lead. Realtime then shows it everywhere.
 
+## Enrichment (Phase 3)
+
+`src/lib/enrich/`. Free, public, business-only. No new table: queue state lives on the
+company row.
+
+| Step | Where | Rule |
+| --- | --- | --- |
+| Queue | `run.ts` `enrichPending` | Companies with a non-DNC lead and `enriched_at is null`, newest first. Claimed with an optimistic update on `updated_at`; lock, attempts and back-off live in `companies.enrichment._job`. After 3 failed attempts the company is closed as `failed`. Runs in each tick after classification, using the time left. |
+| Website | `website.ts`, `enrich-company.ts` | Known site → the lead's own page if its domain is the company name → guessed domains (`candidateDomains`: name words minus legal suffixes × the country's TLDs, DNS-checked first) → one Claude web search (`search.ts`, optional, capped per day). A homepage is accepted only if its title, `og:site_name` or schema.org name contains the company name (`siteMatchesCompany`; for a search result, the page text is enough), and never if it looks parked. |
+| Pages | `enrich-company.ts` | Homepage + up to 4 contact/team/about pages from its own links (`pickFollowUpPages`), or the usual paths if the menu is built by JavaScript. Every request goes through `PoliteHttp` (robots.txt, 1 req/s/host, UA, redirect checks). Forbidden and search-only hosts are refused there. |
+| Details | `extract.ts`, `html.ts` | `mailto:` and visible addresses (`[at]`/`[dot]` unwrapped), ranked role addresses on the company's own domain first; web designers' and platform addresses dropped. `tel:`, international and labelled numbers, normalised to E.164 with the company's country. `wa.me`/`api.whatsapp.com` links. Social profile links (company LinkedIn, X, Instagram, Facebook), stored as links and never fetched. schema.org Organization/LocalBusiness (name, email, telephone, address, sameAs, founder). `<address>` blocks. |
+| Decision makers | `people.ts`, `extract.ts`, `ai-people.ts`, `search.ts` | Roles ranked: founder/owner → CEO/MD/GM/president → marketing head → sales/ops head → director/partner; assistants and juniors excluded. Sources: schema.org Person/founder, team cards ("name" next to "role" lines), "founded by", Claude Haiku reading the team/about text (names must appear verbatim on the page), or public press via web search (names must appear in the text the search tool cited). At most 3 per company. |
+| LinkedIn | `people.ts` | `exact` only when the company's own page links `/in/` for that person (link text or slug matches the name, or the link sits on their team card and the slug contains part of their name). Otherwise a people-search URL with `linkedin_confidence = search`. |
+| Email | `people.ts`, `dns.ts` | Published addresses are `public`. Otherwise one guess per decision maker using the pattern learnt from the company's own published addresses (else `first@`), Latin-script names only: `mx_valid` when the domain has an MX record, `guessed` when DNS can't tell, none when the domain takes no mail. No SMTP probing. |
+| Save | `run.ts` `saveEnrichment` | Fills only empty company fields, recording `{source, url, at}` per field in `companies.enrichment`. Merges into an existing company that already owns the found domain. Adds decision makers to `contacts` (or completes a matching existing contact) with `data_source` and `source_url`. Re-checks the DNC list. Re-scores every lead of the company and gives contact-less leads the best decision maker. Realtime UPDATE refreshes the cards. |
+
+Settings live in the `enrichment` settings row (`settings.ts`): `enabled`,
+`guess_emails`, `ai_people`, `web_search`, `max_searches_per_day` (default 10),
+`max_pages_per_site` (default 5). AI usage is recorded in `ai_usage` with purpose
+`enrich` and counts toward the monthly budget; web search is skipped when less than
+$0.05 of budget is left.
+
 ## AI
 
 | Use | Model (configurable) | Estimate |
 | --- | --- | --- |
 | Classify and extract a signal | `claude-haiku-5-5` | ~1,500 input + 300 output tokens ≈ **$0.0003 per signal**, so 10,000 signals a month is about **$3** |
+| Read a company's team/about page for decision makers | `claude-haiku-5-5` | ~2,000 input + 100 output tokens ≈ **$0.0003 per company** |
+| Find a website / owner by web search (only when the free steps fail) | `claude-haiku-5-5` + web search | 1–2 searches ≈ **$0.02 per company**, capped at 10 companies a day |
 | Draft outreach (email, LinkedIn, WhatsApp) | `claude-sonnet-5-5` | ~3,000 input + 1,000 output tokens ≈ **$0.016 per lead**, so 500 leads a month is about **$8** |
 
 - Model names live in `src/config/ai.ts` and the `ai` settings row, never in the code

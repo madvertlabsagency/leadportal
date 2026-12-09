@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildContactChannels, countReachableChannels, linkedinPeopleSearchUrl, normalizePhone, safeUrl } from "./channels";
+import {
+  buildContactChannels,
+  contactCardText,
+  countReachableChannels,
+  isGuessedEmail,
+  linkedinPeopleSearchUrl,
+  normalizePhone,
+  safeUrl,
+} from "./channels";
 
 describe("safeUrl", () => {
   it("adds https to bare domains and rejects dangerous schemes", () => {
@@ -37,6 +45,9 @@ describe("buildContactChannels", () => {
   it("labels guessed emails honestly", () => {
     const ch = buildContactChannels({ contact: { email: "jo@x.com", email_status: "guessed" } });
     expect(ch.email?.note).toMatch(/guessed/);
+    // An unverified guess isn't a way to reach them; one whose domain accepts mail is.
+    expect(countReachableChannels(ch)).toBe(0);
+    expect(countReachableChannels(buildContactChannels({ contact: { email: "jo@x.com", email_status: "mx_valid" } }))).toBe(1);
   });
 
   it("falls back to a LinkedIn people search, never a made-up profile", () => {
@@ -67,5 +78,30 @@ describe("buildContactChannels", () => {
   it("does not count a LinkedIn search link as reachable", () => {
     const ch = buildContactChannels({ personName: "A B", company: { email: "a@b.co", website: "b.co" } });
     expect(countReachableChannels(ch)).toBe(2);
+  });
+});
+
+describe("contactCardText", () => {
+  it("lists every way to reach the lead, labelling guesses", () => {
+    const channels = buildContactChannels({
+      company: { website: "https://acme.ae", phone: "+97141234567", whatsapp: "+971501234567" },
+      contact: { email: "omar.khalid@acme.ae", email_status: "guessed" },
+      personName: "Omar Khalid",
+      companyName: "Acme Realty",
+      sourceUrl: "https://reddit.com/r/dubai/1",
+    });
+    expect(isGuessedEmail(channels.email)).toBe(true);
+    expect(contactCardText({ personName: "Omar Khalid", personRole: "Head of Marketing", companyName: "Acme Realty", channels })).toBe(
+      [
+        "Omar Khalid, Head of Marketing",
+        "Acme Realty",
+        "Email (guessed, not verified): omar.khalid@acme.ae",
+        "Phone: +97141234567",
+        "WhatsApp: +971501234567",
+        "LinkedIn (search): https://www.linkedin.com/search/results/people/?keywords=Omar%20Khalid%20Acme%20Realty",
+        "Website: https://acme.ae/",
+        "Original post: https://reddit.com/r/dubai/1",
+      ].join("\n"),
+    );
   });
 });

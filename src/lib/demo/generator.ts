@@ -163,6 +163,7 @@ export type SampleBundle = {
     facebook_url: string | null;
     x_url: string | null;
     enrichment: Record<string, string>;
+    enriched_at: string;
   };
   contact: {
     full_name: string;
@@ -236,6 +237,8 @@ export function generateSampleLead(
     facebook_url: has(0.5) ? `https://example.com/facebook/${slugify(companyName)}` : null,
     x_url: has(0.2) ? `https://example.com/x/${slugify(companyName)}` : null,
     enrichment: { website: "sample data", email: "sample data", phone: "sample data" },
+    // Sample companies are never sent through enrichment (their .example domains don't exist).
+    enriched_at: now.toISOString(),
   };
   const contact: SampleBundle["contact"] = {
     full_name: person,

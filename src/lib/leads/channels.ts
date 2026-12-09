@@ -119,8 +119,50 @@ export function buildContactChannels(input: {
 export function countReachableChannels(channels: ContactChannels): number {
   return (["linkedin", "email", "phone", "whatsapp", "website"] as const).filter((c) => {
     const entry = channels[c];
-    // A LinkedIn search URL is a hint, not a way to reach someone.
+    // A LinkedIn search URL is a hint, not a way to reach someone; nor is a guessed email the domain may not even accept.
     if (c === "linkedin") return entry !== null && entry.note !== "LinkedIn search";
+    if (c === "email") return entry !== null && entry.note !== EMAIL_STATUS_NOTE.guessed;
     return entry !== null;
   }).length;
+}
+
+/** True when an email entry is a pattern guess rather than an address the company published. */
+export const isGuessedEmail = (entry: { note?: string } | null | undefined) => Boolean(entry?.note?.startsWith("guessed"));
+
+const CARD_LABELS: [keyof ContactChannels, string][] = [
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["whatsapp", "WhatsApp"],
+  ["linkedin", "LinkedIn"],
+  ["website", "Website"],
+  ["x", "X"],
+  ["instagram", "Instagram"],
+  ["facebook", "Facebook"],
+  ["post", "Original post"],
+];
+
+/** Everything known about how to reach a lead, as plain text for one-click copying into a CRM or a note. */
+export function contactCardText(input: {
+  personName: string | null;
+  personRole: string | null;
+  companyName: string | null;
+  channels: ContactChannels;
+}): string {
+  const lines: string[] = [];
+  if (input.personName) lines.push(input.personRole ? `${input.personName}, ${input.personRole}` : input.personName);
+  if (input.companyName) lines.push(input.companyName);
+  for (const [key, label] of CARD_LABELS) {
+    const entry = input.channels[key];
+    if (!entry) continue;
+    const hint =
+      key === "email" && isGuessedEmail(entry)
+        ? " (guessed, not verified)"
+        : key === "linkedin" && entry.note === "LinkedIn search"
+          ? " (search)"
+          : key === "linkedin" && entry.note === "company page"
+            ? " (company page)"
+            : "";
+    lines.push(`${label}${hint}: ${entry.value}`);
+  }
+  return lines.join("\n");
 }

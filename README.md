@@ -14,8 +14,8 @@ quoted word for word with a link to the source. It never builds cold lists.
 | --- | --- | --- |
 | 1 | Project setup, database, sign-in (password or email link), Team page, starting ICPs, Live Feed with realtime | ✅ Done |
 | 2 | Connectors (Google Alerts, RSS, Reddit, manual capture + bookmarklet), AI classification, dedupe, automatic collection, Source health | ✅ Done |
-| 3 | Enrichment, scoring, full contact row | Next |
-| 4 | Lead detail, AI outreach drafts, pipeline, tasks, assignment | |
+| 3 | Enrichment from public company websites, decision makers, LinkedIn links, labelled email guesses, re-scoring, full contact row with one-click copy | ✅ Done |
+| 4 | Lead detail, AI outreach drafts, pipeline, tasks, assignment | Next |
 | 5 | Analytics, CSV/XLSX/PDF export, Google Sheets sync, notifications | |
 | 6 | Settings, compliance center, polish, final deploy | |
 
@@ -29,13 +29,14 @@ quoted word for word with a link to the source. It never builds cold lists.
 4. [Add your team](#4-add-your-team)
 5. [Edit your ICPs](#5-edit-your-icps)
 6. [Collect leads automatically (Phase 2)](#6-collect-leads-automatically-phase-2)
-7. [Deploy to Vercel](#7-deploy-to-vercel)
-8. [GitHub Actions](#8-github-actions)
-9. [Google service account (Phase 5)](#9-google-service-account-phase-5)
-10. [Running costs](#10-running-costs)
-11. [Data and compliance rules](#11-data-and-compliance-rules)
-12. [Troubleshooting](#12-troubleshooting)
-13. [For developers](#13-for-developers)
+7. [Contact details and lead score (Phase 3)](#7-contact-details-and-lead-score-phase-3)
+8. [Deploy to Vercel](#8-deploy-to-vercel)
+9. [GitHub Actions](#9-github-actions)
+10. [Google service account (Phase 5)](#10-google-service-account-phase-5)
+11. [Running costs](#11-running-costs)
+12. [Data and compliance rules](#12-data-and-compliance-rules)
+13. [Troubleshooting](#13-troubleshooting)
+14. [For developers](#14-for-developers)
 
 ---
 
@@ -126,7 +127,7 @@ click your name at the bottom of the sidebar.
 
 1. Open **Authentication → URL Configuration**.
    - **Site URL:** `http://localhost:3000` for now. Change it to your live address
-     after you deploy (step 7).
+     after you deploy (step 8).
    - **Redirect URLs:** add `http://localhost:3000/**`. After deploying, also add
      `https://YOUR-APP.vercel.app/**`.
 2. Keep **email sign-in** turned on and leave "Allow new users to sign up" **on**.
@@ -220,7 +221,7 @@ On the Team page an admin can also:
   history. Reactivate them any time.
 
 Adding people with a password needs `SUPABASE_SECRET_KEY` on the server (step 2.6 and
-step 7).
+step 8).
 
 | Role | Can do |
 | --- | --- |
@@ -467,7 +468,110 @@ itself off and shows why.
 
 ---
 
-## 7. Deploy to Vercel
+## 7. Contact details and lead score (Phase 3)
+
+**Nothing to set up:** no SQL to run and no new keys. Phase 3 works as soon as this
+version is deployed.
+
+After a lead is saved, the portal researches its company on the next automatic run
+(usually within 10 minutes; **Source health → Run everything due** does it now). The
+card fills in by itself, live.
+
+### 7.1 What it does
+
+1. **Finds the company's website.** It uses the site named in the post if there is
+   one. Otherwise it tries the obvious addresses: for "Acme Realty" in the UAE, that's
+   `acmerealty.ae` and `acmerealty.com`. It keeps a site only if its homepage really
+   names the company, and never a parked or "for sale" page. If that fails, one
+   **Claude web search** looks it up (about $0.02), and the site it names gets the
+   same check.
+2. **Reads a few public pages:** the homepage plus the contact, team and about pages
+   (5 at most, once per company). It respects `robots.txt`, makes one request per
+   second, and identifies itself as our bot.
+3. **Keeps business details only:**
+   - the email the company publishes (`info@`/`sales@` first);
+   - phone and WhatsApp numbers, written in international format;
+   - the office address;
+   - links to the company's LinkedIn, X, Instagram and Facebook pages. These are
+     links only: those sites are never opened.
+4. **Finds decision makers:** the owner, founder, CEO, managing director or head of
+   marketing. They come from the team/about page; when AI is on, Claude Haiku reads
+   it (about $0.0003). If the site names no one, they come from public press via the
+   web search. A name is kept only if it appears word for word in the source.
+   Customers, testimonial authors and junior staff are left out.
+5. **LinkedIn:** the exact profile only when the company's own page links to it.
+   Otherwise you get a LinkedIn people search for "name + company", marked
+   *LinkedIn search*.
+6. **Email:** a published address is used as it is. If a decision maker has none, the
+   portal makes **one guess** from the company's pattern:
+   - It learns the pattern from addresses the company published, such as
+     `sara.haddad@` → `omar.khalid@`. Otherwise it uses `first@`.
+   - The guess is labelled **guessed**.
+   - It only checks that the domain accepts email (its MX record). It never contacts
+     the mail server and never sends test emails.
+7. **Re-scores the lead** with the new contact channels.
+
+### 7.2 What the card shows
+
+| On the card | Meaning |
+| --- | --- |
+| Coloured icon | Found. Hover to see the value and where it came from. Clicking Email or Phone copies it; other icons open (Alt/⌥-click copies). |
+| Grey icon | Not found |
+| Amber dot on Email | A guessed address, not one the company published. Check it before relying on it. |
+| Grey dot on LinkedIn | A search link, not a confirmed profile |
+| Copy button at the end of the row | Copies everything at once (name, role, company, each channel) to paste into your CRM or notes |
+| "Finding contacts…" | The company's website is still being researched |
+
+**Source health → Contact enrichment** shows how many companies were researched, how
+many have an email or phone, how many decision makers were found, and today's web
+searches.
+
+### 7.3 Lead score
+
+```
+Lead score (0–100) = intent × freshness × ICP fit × contactability
+```
+
+| Part | How it works (defaults) |
+| --- | --- |
+| Intent | Claude's 0–100 rating of how clearly the business needs help now |
+| Freshness | Halves every 72 hours, never below 0.35 |
+| ICP fit | 1.0 in one of the ICP's countries, 0.85 if unknown, 0.4 outside |
+| Contactability | 0.55 with no way to reach them, +0.10 for each of email, phone, WhatsApp, LinkedIn profile and website, up to 1.0. A LinkedIn *search* link and an unverified guessed email don't count. |
+| Badge | **Hot** 75+, **Warm** 50–74, **Cold** below 50 |
+
+So a fresh, strong post (intent 80) in the right country with no contact details
+scores 44 (Cold). Once its website, email, phone and WhatsApp are found, it scores
+76 (Hot).
+
+### 7.4 Test it
+
+1. Open **Capture**, paste any link and a post that names a real business with a
+   website, for example: *"We're Acme Solar (acmesolar.com) in Austin, Texas, looking
+   for a Meta ads agency to get more homeowner leads."* Click **Check & save**.
+2. Go to **Source health** and click **Run everything due**. The message says
+   "Researched 1 company for contacts."
+3. Back in the **Live Feed**, the card shows the website, and the email, phone and
+   social icons the site publishes. Hover an icon to see where it was found, and try
+   the copy button.
+
+### 7.5 Options
+
+Until the Settings page arrives (Phase 6), the options are in Supabase:
+**Table Editor → settings → `enrichment`**.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | true | Research companies at all |
+| `guess_emails` | true | One pattern email for a decision maker with no published address (labelled guessed) |
+| `ai_people` | true | Let Claude read team/about pages for decision makers |
+| `web_search` | true | Use Claude web search when the website or the owner can't be found for free |
+| `max_searches_per_day` | 10 | Most companies looked up by web search per day |
+| `max_pages_per_site` | 5 | Pages read per company website |
+
+---
+
+## 8. Deploy to Vercel
 
 1. Push this project to GitHub (it is already there if you are reading this on
    GitHub).
@@ -493,7 +597,7 @@ and turn on automatic collection. The only other optional variables are `CRON_SE
 
 ---
 
-## 8. GitHub Actions
+## 9. GitHub Actions
 
 Every push runs the checks automatically: type checks, lint, unit tests, database
 security tests, a production build, and end-to-end tests of the Live Feed, Source
@@ -512,7 +616,7 @@ secrets (**Settings → Secrets and variables → Actions**):
 
 ---
 
-## 9. Google service account (Phase 5)
+## 10. Google service account (Phase 5)
 
 Not needed yet. In Phase 5 the portal mirrors leads into a Google Sheet using a
 *service account*, a robot Google user that only sees sheets you share with it.
@@ -529,20 +633,21 @@ You will:
 
 ---
 
-## 10. Running costs
+## 11. Running costs
 
 | Service | Cost |
 | --- | --- |
 | Supabase Free | $0. 500 MB database, plenty for years of leads. Free projects pause after 7 days with no activity; automatic collection keeps it awake. Old rejected posts are deleted after 30 days. |
-| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 7) |
+| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 8) |
 | GitHub Actions | $0 |
 | Email (Resend free tier) | $0 at team scale |
 | Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. **AI job board search** (3 searches every 6 hours) adds about **$5 a month**. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
+| Contact enrichment | Reading websites and DNS checks are free. Claude reading a team page costs about **$0.0003** per company. The web search fallback (only when the website or owner can't be found for free) costs about **$0.02** per company and is capped at 10 a day, so **$6 a month at most** and usually much less. All of it counts toward the monthly budget cap. |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
 
 ---
 
-## 11. Data and compliance rules
+## 12. Data and compliance rules
 
 These are built into the system, not just guidelines:
 
@@ -556,13 +661,19 @@ These are built into the system, not just guidelines:
 - **Business contact information only.** No home addresses or private data. Emails
   must be publicly published; any guessed email is clearly labelled **guessed** and
   only its domain's mail server is checked.
-- Do-not-contact list: leads on it are hidden from SDRs.
+- **Enrichment reads only a company's own public pages** (homepage, contact, team,
+  about), never LinkedIn, Facebook, Instagram, X, Upwork or job boards, and never
+  people-search or data-broker sites. Decision makers are kept as a name and a
+  business role taken word for word from the company's site or public press. Nothing
+  else is inferred about anyone (no religion, ethnicity, nationality, age or health).
+- Do-not-contact list: leads on it are hidden from SDRs. Details found by enrichment
+  are checked against it too.
 - Every change to a lead is written to an activity log that cannot be edited.
 - Keys live only in environment variables and are never committed.
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
@@ -585,11 +696,15 @@ These are built into the system, not just guidelines:
 | AI web search log says "Searched without a set location" | Normal. Claude's search can't target some countries (such as the UAE) as a location, so it searches with the market named in the request instead. |
 | AI web search says "There are no active ICPs to search for" | The portal adds the six starting ICPs by itself when the list is empty, so press **Run now** once more. If it still says so, every ICP is switched off: in Supabase **Table Editor → icps**, set `is_active` to true on at least one. |
 | AI web search says "None of the ICPs picked…" or "share of 0" | Open **Edit** on the AI web search card and give at least one ICP a priority above Off. |
+| A card stays on "Finding contacts…" | Companies are researched after new posts are processed, a few per run. Click **Run everything due** on Source health, or wait for the next automatic run. |
+| A card has no email or phone after research | The company publishes none on its site, its site couldn't be found, or its `robots.txt` asks bots to stay away. Use the LinkedIn search link or the original post. |
+| The email icon has an amber dot | It's a guessed address (pattern + the domain accepts mail). Prefer a published address, and verify before a cold email. |
+| The wrong website was found | Correct `website` and `domain` on the company in Supabase **Table Editor → companies**. Values someone entered are never overwritten by enrichment. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---
 
-## 13. For developers
+## 14. For developers
 
 Stack: Next.js 16 (App Router, Turbopack, Partial Prerendering), React 19,
 TypeScript strict, Tailwind CSS 4, Radix UI, lucide, zod 4, Supabase (Postgres, RLS,
@@ -610,6 +725,7 @@ src/app/                 routes: (portal)/ feed, capture/, sources/, team/, acco
 src/app/api/cron/tick/   scheduled entry point: collect due sources, then process the queue
 src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
 src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
+src/lib/enrich/          Phase 3: website finder, page readers, decision makers, email patterns + MX, queue, re-scoring
 src/lib/sources/         Source health data, AI search rotation (ai-search-plan.ts); src/lib/capture/ manual capture data
 src/lib/setup/           starter ICPs/sources/settings added automatically to an empty database
 src/components/feed/     Live Feed UI: lead card, contact row, score badge, toolbar

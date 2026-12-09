@@ -15,7 +15,7 @@ export const FEED_SELECT = `
   intent_type, intent_score, urgency, lead_score, score_tier, summary, evidence_quote,
   source_kind, source_url, signal_posted_at, status, owner_id, is_sample,
   icp:icps ( id, slug, name, color ),
-  company:companies ( website, domain, email, phone, whatsapp, linkedin_url, x_url, instagram_url, facebook_url ),
+  company:companies ( website, domain, email, phone, whatsapp, linkedin_url, x_url, instagram_url, facebook_url, enriched_at ),
   contact:contacts!primary_contact_id ( email, email_status, phone, whatsapp, linkedin_url, linkedin_confidence, x_url, instagram_url )
 `.replace(/\s+/g, " ").trim();
 
@@ -43,6 +43,7 @@ const companyEmbed = z.object({
   x_url: nullableText,
   instagram_url: nullableText,
   facebook_url: nullableText,
+  enriched_at: nullableText,
 });
 const contactEmbed = z.object({
   email: nullableText,
@@ -107,6 +108,7 @@ export function mapFeedRow(input: unknown): FeedLead {
     status: row.status,
     ownerId: row.owner_id,
     isSample: row.is_sample,
+    enrichment: row.company ? (row.company.enriched_at ? "done" : "pending") : null,
     channels: buildContactChannels({
       company: row.company,
       contact: row.contact,

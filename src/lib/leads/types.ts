@@ -91,4 +91,6 @@ export type FeedLead = {
   ownerId: string | null;
   isSample: boolean;
   channels: ContactChannels;
+  /** "pending" while the portal is still reading the company's website for contact details. */
+  enrichment: "pending" | "done" | null;
 };

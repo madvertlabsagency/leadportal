@@ -21,6 +21,19 @@ test.describe("Live Feed (demo mode)", () => {
     await expect(page.getByTestId("stat-total")).not.toHaveText("0");
   });
 
+  test("copies every contact detail of a lead in one click", async ({ page, context, browserName }) => {
+    test.skip(browserName !== "chromium", "clipboard permissions are Chromium-only in Playwright");
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openFeed(page);
+    const card = page.getByTestId("lead-card").filter({ has: page.getByTestId("copy-contacts") }).first();
+    const company = (await card.locator("h3").textContent())!.trim();
+    await card.getByTestId("copy-contacts").click();
+    await expect(page.getByText("Contact details copied")).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain(company);
+    expect(copied).toMatch(/^(Email|Phone|WhatsApp|Website|LinkedIn)( \([a-z, ]+\))?: /m);
+  });
+
   test("a newly discovered lead slides into the feed in real time", async ({ page }) => {
     await openFeed(page);
     const cards = page.getByTestId("lead-card");

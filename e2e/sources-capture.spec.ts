@@ -13,6 +13,10 @@ test.describe("Source health (demo mode)", () => {
     await expect(page.getByRole("heading", { name: "Source health" })).toBeVisible();
     await expect(page.getByTestId("sources-overview")).toBeVisible();
     await expect(page.getByTestId("ai-panel")).toContainText("this month");
+    const enrichment = page.getByTestId("enrichment-panel");
+    await expect(enrichment).toContainText("Contact enrichment");
+    await expect(enrichment).toContainText("decision makers found");
+    await expect(enrichment).toContainText("web search 3/10 today");
 
     const cards = page.getByTestId("source-card");
     await expect(cards.first()).toBeVisible();

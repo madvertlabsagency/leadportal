@@ -1,4 +1,4 @@
-import { Ban, Gauge, Rss, ShieldCheck } from "lucide-react";
+import { Ban, Building2, Gauge, Rss, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { BrandWordmark } from "@/components/brand/logo";
 import { APP } from "@/config/app";
@@ -13,7 +13,8 @@ const RULES = [
   { icon: Rss, title: "Public feeds and official APIs only", body: "It reads RSS/Atom feeds (including Google Alerts feeds) and official APIs our team has signed up for. It never logs in, never bypasses CAPTCHAs or paywalls, and never collects from LinkedIn, Facebook, Instagram or Upwork." },
   { icon: Gauge, title: "Gentle by design", body: "At most one request per second to any site, plus your Crawl-delay if you set one. It backs off on errors and honours Retry-After." },
   { icon: ShieldCheck, title: "robots.txt is respected", body: "robots.txt is checked before fetching from a site. If it says no, the page is skipped." },
-  { icon: Ban, title: "Business information only", body: "Only public business posts and business contact details are kept. No home addresses or private data." },
+  { icon: Building2, title: "A few pages of a company's own site", body: "When a business shows up as a lead, the bot may read its homepage and its public contact, about and team pages (usually 3–5 pages, once) to note the business email, phone, address and social links it publishes." },
+  { icon: Ban, title: "Business information only", body: "Only public business posts and business contact details are kept. No home addresses or private data, and nothing is inferred about anyone beyond their published job title." },
 ];
 
 export default function BotPage() {

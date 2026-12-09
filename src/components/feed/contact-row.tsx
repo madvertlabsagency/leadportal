@@ -1,11 +1,12 @@
 "use client";
 
-import { ExternalLink, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import { Copy, ExternalLink, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import { toast } from "sonner";
 import { BrandIcon, type BrandGlyph } from "@/components/icons/brand-icons";
 import { Tooltip } from "@/components/ui/tooltip";
-import { CHANNELS, type Channel, type ContactChannels } from "@/lib/leads/types";
+import { contactCardText, isGuessedEmail } from "@/lib/leads/channels";
+import { CHANNELS, type Channel, type ChannelLink, type ContactChannels } from "@/lib/leads/types";
 import { cn } from "@/lib/utils";
 
 type ChannelMeta = {
@@ -39,7 +40,29 @@ async function copy(text: string, label: string) {
   }
 }
 
-export function ContactRow({ channels, className }: { channels: ContactChannels; className?: string }) {
+/** A small dot on icons whose value is a lead, not a verified contact (a guessed email, a LinkedIn search). */
+function hintFor(channel: Channel, entry: ChannelLink): { color: string; label: string } | null {
+  if (channel === "email" && isGuessedEmail(entry)) return { color: "bg-warm", label: "guessed email" };
+  if (channel === "linkedin" && entry.note === "LinkedIn search") return { color: "bg-subtle-foreground/60", label: "search link" };
+  return null;
+}
+
+type CardInfo = { personName: string | null; personRole: string | null; companyName: string | null };
+
+export function ContactRow({
+  channels,
+  card,
+  pending,
+  className,
+}: {
+  channels: ContactChannels;
+  /** Who the lead is, for "copy all contacts". */
+  card?: CardInfo;
+  /** The company's website is still being read for contact details. */
+  pending?: boolean;
+  className?: string;
+}) {
+  const found = CHANNELS.filter((c) => c !== "post" && channels[c] !== null).length;
   return (
     <div className={cn("flex flex-wrap items-center gap-1", className)} role="toolbar" aria-label="Contact channels">
       {CHANNELS.map((channel) => {
@@ -62,6 +85,7 @@ export function ContactRow({ channels, className }: { channels: ContactChannels;
           );
         }
 
+        const hint = hintFor(channel, entry);
         const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
           if (meta.copyOnClick || event.altKey) {
             event.preventDefault();
@@ -87,16 +111,39 @@ export function ContactRow({ channels, className }: { channels: ContactChannels;
               target={entry.href.startsWith("http") ? "_blank" : undefined}
               rel="noopener noreferrer"
               onClick={onClick}
-              aria-label={`${meta.label}: ${entry.value}`}
+              aria-label={`${meta.label}${hint ? ` (${hint.label})` : ""}: ${entry.value}`}
               data-channel={channel}
-              className="group/ch flex size-8 items-center justify-center rounded-[9px] bg-white text-muted-foreground ring-1 ring-border transition hover:-translate-y-px hover:shadow-[0_6px_14px_-8px_rgb(15_23_42/0.35)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="group/ch relative flex size-8 items-center justify-center rounded-[9px] bg-white text-muted-foreground ring-1 ring-border transition hover:-translate-y-px hover:shadow-[0_6px_14px_-8px_rgb(15_23_42/0.35)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
               style={{ ["--ch" as string]: meta.color }}
             >
               <span className="transition-colors group-hover/ch:text-[var(--ch)]">{glyph}</span>
+              {hint ? <span aria-hidden className={cn("absolute top-1 right-1 size-1.5 rounded-full ring-2 ring-white", hint.color)} /> : null}
             </a>
           </Tooltip>
         );
       })}
+      {card && found > 0 ? (
+        <Tooltip content="Copy every contact detail (paste into your CRM or notes)">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              void copy(contactCardText({ ...card, channels }), "Contact details");
+            }}
+            aria-label="Copy all contact details"
+            data-testid="copy-contacts"
+            className="ml-0.5 flex size-8 items-center justify-center rounded-[9px] text-subtle-foreground transition hover:bg-white hover:text-foreground hover:ring-1 hover:ring-border focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <Copy className="size-[14px]" />
+          </button>
+        </Tooltip>
+      ) : null}
+      {pending ? (
+        <span className="ml-1 inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground" data-testid="finding-contacts">
+          <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-brand" />
+          Finding contacts…
+        </span>
+      ) : null}
     </div>
   );
 }

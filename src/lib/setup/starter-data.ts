@@ -1,5 +1,6 @@
 import { DEFAULT_SCORING } from "@/lib/leads/scoring";
 import { DEFAULT_AI_SETTINGS } from "@/lib/pipeline/settings";
+import { DEFAULT_ENRICHMENT_SETTINGS } from "@/lib/enrich/settings";
 
 /**
  * What a brand-new portal starts with: Madvert Labs' six ICPs (from the ICP playbook), the source
@@ -285,5 +286,11 @@ export const STARTER_SETTINGS = [
       voice: "Friendly, direct and specific. Reference their exact post naturally, offer one concrete idea, no hype.",
     },
     description: "Brand name and voice used in AI outreach drafts and PDF reports.",
+  },
+  {
+    key: "enrichment",
+    value: DEFAULT_ENRICHMENT_SETTINGS,
+    description:
+      "Contact enrichment from public company websites: email guesses, AI team-page reading, web search fallback and its daily cap.",
   },
 ];

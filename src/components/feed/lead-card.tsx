@@ -106,7 +106,11 @@ export const LeadCard = forwardRef<HTMLElement, Props>(function LeadCard({ lead,
       {lead.summary ? <p className="mt-2.5 text-[13.5px] text-muted-foreground">{lead.summary}</p> : null}
 
       <footer className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-border/70 pt-3">
-        <ContactRow channels={lead.channels} />
+        <ContactRow
+          channels={lead.channels}
+          card={{ personName: lead.personName, personRole: lead.personRole, companyName: lead.companyName }}
+          pending={lead.enrichment === "pending"}
+        />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="brand">{INTENT_LABELS[lead.intentType]}</Badge>
           {lead.urgency === "high" ? <Badge className="bg-hot-soft text-hot">Urgent</Badge> : null}

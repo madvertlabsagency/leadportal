@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleDashed,
+  Contact,
   Clock,
   Cpu,
   Inbox,
@@ -74,6 +75,43 @@ function StatusPill({ source }: { source: SourceView }) {
     <Badge variant="outline">
       <CircleDashed /> Never run
     </Badge>
+  );
+}
+
+function EnrichmentPanel({ data }: { data: SourcesData }) {
+  const e = data.enrichment;
+  const stats: [number, string][] = [
+    [e.enriched, "companies researched"],
+    [e.withEmail, "with a business email"],
+    [e.withPhone, "with a phone number"],
+    [e.decisionMakers, "decision makers found"],
+  ];
+  const flags = [
+    e.aiPeople ? "Claude reads team pages" : null,
+    e.guessEmails ? "pattern emails (labelled guessed)" : null,
+    e.webSearch ? `web search ${e.searchesToday}/${e.maxSearchesPerDay} today` : "web search off",
+  ].filter(Boolean);
+  return (
+    <section className="glass rounded-[18px] p-4" data-testid="enrichment-panel">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[12px] font-medium tracking-wide text-muted-foreground uppercase">
+          <Contact className="size-3.5" /> Contact enrichment
+        </p>
+        <Badge variant={e.enabled ? "brand" : "neutral"}>{e.enabled ? "On" : "Off"}</Badge>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {stats.map(([n, label]) => (
+          <div key={label}>
+            <p className="text-2xl font-semibold tabular-nums">{n.toLocaleString()}</p>
+            <p className="text-[12px] text-muted-foreground">{label}</p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[12.5px] text-muted-foreground">
+        {e.waiting} waiting · {e.noWebsite} without a website found · {flags.join(" · ")}. Reads only public company pages (robots.txt respected); social
+        sites are linked, never read.
+      </p>
+    </section>
   );
 }
 
@@ -501,6 +539,7 @@ export function SourcesBoard({ data }: { data: SourcesData }) {
         </div>
       ) : null}
       <OverviewStrip data={data} now={now} />
+      <EnrichmentPanel data={data} />
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

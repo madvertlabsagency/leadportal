@@ -41,10 +41,10 @@ describe("ensureStarterData", () => {
     expect(upserts.find((c) => c.table === "settings")?.rows?.map((r) => r.key)).toEqual(STARTER_SETTINGS.map((s) => s.key));
   });
 
-  it("only keeps built-in sources present once ICPs exist", async () => {
+  it("only keeps built-in sources and settings rows present once ICPs exist", async () => {
     const { db, calls } = fakeDb(4);
     expect(await ensureStarterData(db)).toEqual({ icpsAdded: 0, checked: true });
-    expect(calls.filter((c) => c.op === "upsert").map((c) => `${c.table}:${c.rows?.length}`)).toEqual(["sources:2"]);
+    expect(calls.filter((c) => c.op === "upsert").map((c) => `${c.table}:${c.rows?.length}`)).toEqual(["sources:2", `settings:${STARTER_SETTINGS.length}`]);
   });
 
   it("adds nothing when it can't count the ICPs", async () => {

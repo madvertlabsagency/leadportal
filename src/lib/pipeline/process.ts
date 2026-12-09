@@ -1,12 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { normalizePhone } from "@/lib/leads/channels";
+import { rescoreCompanyLeads } from "@/lib/enrich/rescore";
 import type { ScoringConfig } from "@/lib/leads/scoring";
 import { log } from "@/lib/log";
 import { pickEvidence, rulesClassification } from "./classify-rules";
 import { AiUnavailableError, classifyWithClaude, type AiUsage } from "./classify-ai";
 import { decide } from "./decide";
+import { isDoNotContact } from "./dnc";
 import { prefilter, type PrefilterResult } from "./prefilter";
 import { chooseAiMode, parseAiSettings, parseScoringSettings, type AiMode, type AiSettings } from "./settings";
 import type { Classification, IcpRule, SignalRow } from "./types";
@@ -123,13 +124,13 @@ async function findOrCreateCompany(
   domain: string | null,
   icp: IcpRule | null,
   sourceUrl: string,
-): Promise<string | null> {
+): Promise<{ id: string; enriched: boolean } | null> {
   if (!domain && !c.companyName) return null;
 
   const existing = domain
-    ? await db.from("companies").select("id").eq("domain", domain).maybeSingle()
-    : await db.from("companies").select("id").eq("normalized_name", normalizedCompanyName(c.companyName!)).limit(1).maybeSingle();
-  if (existing.data?.id) return existing.data.id as string;
+    ? await db.from("companies").select("id, enriched_at").eq("domain", domain).maybeSingle()
+    : await db.from("companies").select("id, enriched_at").eq("normalized_name", normalizedCompanyName(c.companyName!)).limit(1).maybeSingle();
+  if (existing.data?.id) return { id: existing.data.id as string, enriched: Boolean(existing.data.enriched_at) };
 
   const provenance = { source: "public post", url: sourceUrl, at: new Date().toISOString() };
   const inserted = await db
@@ -151,30 +152,12 @@ async function findOrCreateCompany(
     .single();
   if (inserted.error) {
     if (inserted.error.code === "23505" && domain) {
-      const again = await db.from("companies").select("id").eq("domain", domain).maybeSingle();
-      if (again.data?.id) return again.data.id as string;
+      const again = await db.from("companies").select("id, enriched_at").eq("domain", domain).maybeSingle();
+      if (again.data?.id) return { id: again.data.id as string, enriched: Boolean(again.data.enriched_at) };
     }
     throw new Error(`Could not save company: ${inserted.error.message}`);
   }
-  return inserted.data.id as string;
-}
-
-async function isDoNotContact(db: SupabaseClient, domain: string | null, email: string | null, phone: string | null) {
-  const checks: string[] = [];
-  if (domain) checks.push(`and(kind.eq.domain,value.eq."${domain}")`);
-  if (email) {
-    checks.push(`and(kind.eq.email,value.eq."${email}")`);
-    checks.push(`and(kind.eq.domain,value.eq."${email.split("@")[1]}")`);
-  }
-  const digits = normalizePhone(phone)?.replace(/\D/g, "");
-  if (digits) checks.push(`and(kind.eq.phone,value.eq."${digits}")`);
-  if (checks.length === 0) return false;
-  const { data, error } = await db.from("dnc_list").select("id").or(checks.join(",")).limit(1);
-  if (error) {
-    log.warn("pipeline.dnc_check_failed", { error: error.message });
-    return false;
-  }
-  return (data ?? []).length > 0;
+  return { id: inserted.data.id as string, enriched: false };
 }
 
 function summarizePrefilter(pre: PrefilterResult) {
@@ -299,7 +282,8 @@ export async function processOne(
   }
 
   // 5. Company → contact → lead.
-  const companyId = await findOrCreateCompany(db, classification, decision.domain, decision.icp, signal.url);
+  const company = await findOrCreateCompany(db, classification, decision.domain, decision.icp, signal.url);
+  const companyId = company?.id ?? null;
   let contactId: string | null = null;
   if (classification.personName || classification.email || classification.phone) {
     const contact = await db
@@ -321,7 +305,7 @@ export async function processOne(
     contactId = contact.data.id as string;
   }
 
-  const isDnc = await isDoNotContact(db, decision.domain, classification.email, classification.phone);
+  const isDnc = await isDoNotContact(db, { domains: [decision.domain], emails: [classification.email], phones: [classification.phone] });
   const tags = [classification.engine === "ai" ? "ai" : "rules", isManual ? "captured" : null, options.force ? "forced" : null].filter(
     (t): t is string => t !== null,
   );
@@ -361,6 +345,14 @@ export async function processOne(
     leadId = existing.data.id as string;
   } else {
     leadId = lead.data.id as string;
+    // The company was enriched for an earlier lead: give this one its contacts and score now.
+    if (company?.enriched) {
+      try {
+        await rescoreCompanyLeads(db, company.id, { scoring: ctx.scoring, leadIds: [leadId] });
+      } catch (err) {
+        log.warn("pipeline.rescore_failed", { lead: leadId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
   }
 
   await finishSignal(db, signal.id, { status: "accepted", rejection_reason: null, classification: record });
