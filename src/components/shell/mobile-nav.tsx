@@ -5,9 +5,9 @@ import { Dialog } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { BrandTile } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
-import { NavLinks } from "./nav-links";
+import { NavLinks, type NavBadges } from "./nav-links";
 
-export function MobileNav({ footer }: { footer?: ReactNode }) {
+export function MobileNav({ footer, badges }: { footer?: ReactNode; badges?: NavBadges }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -31,7 +31,7 @@ export function MobileNav({ footer }: { footer?: ReactNode }) {
           </div>
           <Dialog.Description className="sr-only">Main navigation</Dialog.Description>
           <div className="flex-1">
-            <NavLinks onNavigate={() => setOpen(false)} />
+            <NavLinks onNavigate={() => setOpen(false)} badges={badges} />
           </div>
           {footer}
         </Dialog.Content>

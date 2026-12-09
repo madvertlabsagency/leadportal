@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { BrandTile } from "@/components/brand/logo";
 import { MobileNav } from "@/components/shell/mobile-nav";
-import { NavLinks } from "@/components/shell/nav-links";
+import { NavLinks, NavLinksView } from "@/components/shell/nav-links";
+import { DueTasksBadge } from "@/components/shell/due-tasks-badge";
 import { UserCard, UserCardSkeleton } from "@/components/shell/user-card";
 import { isDemoMode } from "@/lib/env";
 
@@ -39,11 +40,21 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
     </Suspense>
   );
 
+  const badges = {
+    "/tasks": (
+      <Suspense fallback={null}>
+        <DueTasksBadge />
+      </Suspense>
+    ),
+  };
+
   return (
     <div className="app-backdrop min-h-dvh">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[264px] flex-col gap-7 border-r border-white/80 bg-white/45 px-3.5 py-5 backdrop-blur-xl lg:flex">
         <Brand />
-        <NavLinks />
+        <Suspense fallback={<NavLinksView pathname={null} badges={badges} />}>
+          <NavLinks badges={badges} />
+        </Suspense>
         <div className="mt-auto space-y-3">
           {isDemoMode ? <DemoNotice /> : null}
           {userCard}
@@ -52,7 +63,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
 
       <div className="lg:pl-[264px]">
         <header className="sticky top-0 z-30 flex h-[60px] items-center gap-2 border-b border-white/80 bg-white/70 px-3 backdrop-blur-xl lg:hidden">
-          <MobileNav footer={userCard} />
+          <MobileNav footer={userCard} badges={badges} />
           <Brand />
         </header>
         <main className="mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">{children}</main>

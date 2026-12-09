@@ -34,6 +34,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   manual: "Manual capture",
   ai_search: "AI web search",
   ai_jobs: "Job ad (AI search)",
+  outreach: "Your outreach",
 };
 
 export function sourceLabel(kind: string): string {

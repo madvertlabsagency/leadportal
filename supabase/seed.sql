@@ -188,5 +188,10 @@ insert into public.settings (key, value, description) values
   '{"enabled": true, "guess_emails": true, "ai_people": true, "web_search": true,
     "max_searches_per_day": 10, "max_pages_per_site": 5}'::jsonb,
   'Contact enrichment from public company websites: email guesses, AI team-page reading, web search fallback and its daily cap.'
+),
+(
+  'assignment',
+  '{"mode": "manual", "lock_minutes": 120}'::jsonb,
+  'Who gets new leads: manual (reps claim them) or round_robin (shared out among the reps covering each ICP). Lock length in minutes.'
 )
 on conflict (key) do nothing;

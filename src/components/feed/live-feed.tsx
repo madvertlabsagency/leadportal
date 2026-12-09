@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUp, Bell, BellOff, Loader2, Volume2, VolumeX } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function LiveFeed({ mode, initialLeads, initialStats, icps, renderedAt, a
   const [statPoints, setStatPoints] = useState<StatPoint[]>(initialStats);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   // Track the focused lead by id so new arrivals never move your selection.
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [refetching, setRefetching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -198,13 +200,14 @@ export function LiveFeed({ mode, initialLeads, initialStats, icps, renderedAt, a
         if (sameTab) window.location.href = href;
         else window.open(href, "_blank", "noopener,noreferrer");
       };
-      if (key === "e") open(lead.channels.email?.href, true);
+      if (key === "enter" && !lead.id.startsWith("demo-live-")) router.push(`/leads/${lead.id}`);
+      else if (key === "e") open(lead.channels.email?.href, true);
       else if (key === "l") open(lead.channels.linkedin?.href);
       else if (key === "o") open(lead.channels.post?.href);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [leads, selectedId]);
+  }, [leads, selectedId, router]);
 
   const stats = useMemo(() => computeStats(statPoints, now), [statPoints, now]);
   const isFiltered = filter.icpId !== "all" || filter.tier !== "all" || filter.query.trim() !== "";
@@ -294,6 +297,9 @@ export function LiveFeed({ mode, initialLeads, initialStats, icps, renderedAt, a
         <span className="inline-flex items-center gap-1">
           <Kbd>J</Kbd>
           <Kbd>K</Kbd> move
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Kbd>Enter</Kbd> open lead
         </span>
         <span className="inline-flex items-center gap-1">
           <Kbd>E</Kbd> email

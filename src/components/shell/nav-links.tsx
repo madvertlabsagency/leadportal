@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { NAV_MAIN, NAV_WORKSPACE, type NavItem } from "./nav";
 
-function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
+/** Small counters next to nav items (e.g. tasks due), keyed by href. Server-rendered, streamed in. */
+export type NavBadges = Partial<Record<string, ReactNode>>;
+
+function NavLink({ item, active, onNavigate, badge }: { item: NavItem; active: boolean; onNavigate?: () => void; badge?: ReactNode }) {
   const Icon = item.icon;
   const content = (
     <>
       <Icon className={cn("size-[18px]", active ? "text-brand" : "text-subtle-foreground group-hover:text-foreground")} />
       <span className="flex-1">{item.label}</span>
+      {badge}
       {item.soon ? (
         <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-subtle-foreground">{item.soon}</span>
       ) : null}
@@ -38,20 +43,25 @@ function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean;
   );
 }
 
-export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+export function NavLinks({ onNavigate, badges }: { onNavigate?: () => void; badges?: NavBadges }) {
   const pathname = usePathname();
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  return <NavLinksView pathname={pathname} onNavigate={onNavigate} badges={badges} />;
+}
+
+/** The nav without reading the URL: the Suspense fallback while the current path streams in. */
+export function NavLinksView({ pathname, onNavigate, badges }: { pathname: string | null; onNavigate?: () => void; badges?: NavBadges }) {
+  const isActive = (href: string) => (pathname === null ? false : href === "/" ? pathname === "/" : pathname.startsWith(href));
   return (
     <nav className="space-y-6" aria-label="Main">
       <div className="space-y-1">
         {NAV_MAIN.map((item) => (
-          <NavLink key={item.href} item={item} active={isActive(item.href)} onNavigate={onNavigate} />
+          <NavLink key={item.href} item={item} active={isActive(item.href)} onNavigate={onNavigate} badge={badges?.[item.href]} />
         ))}
       </div>
       <div className="space-y-1">
         <p className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-subtle-foreground uppercase">Workspace</p>
         {NAV_WORKSPACE.map((item) => (
-          <NavLink key={item.href} item={item} active={isActive(item.href)} onNavigate={onNavigate} />
+          <NavLink key={item.href} item={item} active={isActive(item.href)} onNavigate={onNavigate} badge={badges?.[item.href]} />
         ))}
       </div>
     </nav>

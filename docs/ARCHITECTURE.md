@@ -300,6 +300,53 @@ it is written:
   ships off and only runs with approved credentials.
 - **X (Twitter)** is disabled by default: its API needs a paid plan.
 
+## Outreach, follow-ups and pipeline (Phase 4)
+
+Migration `20261211000001_outreach.sql`. All writes that touch several rows go through
+`SECURITY DEFINER` functions, so the rules hold no matter which screen calls them:
+
+| Function | What it does |
+| --- | --- |
+| `record_outreach()` | Inserts an `outreach_messages` row (platform, action, step, recipient, message, AI score, `logged_outside`). Moves New/Researching to Contacted, sets the owner if empty, closes open follow-ups and schedules the next one. |
+| `record_response()` | Sets `leads.outcome` and moves the stage with `statusAfterOutcome` (good news never moves a lead backwards). Skips open follow-ups and optionally creates a next-step task. An opt-out adds the company's domain to the DNC list. |
+| `add_outside_outreach()` | Someone pitched outside the portal (for example a LinkedIn DM). Finds the company by domain or normalised name, or creates it plus a lead with `source_kind = 'outreach'`. Adds the person as a contact and records the message. These leads stay out of the Live Feed. |
+| `move_lead()` | Pipeline moves. Leaving "waiting for a reply" closes the no-reply follow-ups; every move writes a `status_changed` event. |
+
+**Follow-up rule** (`src/lib/outreach/follow-up.ts`, mirrored in SQL):
+
+- Step 1 is due at first touch + 3 days.
+- Step 2 is due at the later of first touch + 7 days and the time step 1 was sent + 4 days.
+- After the last scheduled step comes one "last check" at sent + 4 days, then nothing.
+- The days come from `settings.follow_up.days_after_first_touch`.
+- `followUpDays` on a log overrides this: `null` uses the schedule, `0` sets no reminder, `N` sets N days.
+
+**Data access.** Phase 4 reads and writes go through the `OutreachRepo` interface
+(`src/lib/outreach/repo.ts`), which has two implementations:
+
+- `SupabaseOutreachRepo`, as the signed-in user, so RLS applies.
+- `DemoOutreachRepo`, an in-memory store with the same rules, used for demo mode and the e2e tests.
+
+Loaders in `src/lib/outreach/load.ts` give each page a `renderedAt` timestamp, so client
+components render the same relative times on the server and in the browser.
+
+**AI** (`src/lib/outreach/ai.ts`):
+
+- Drafts and message reviews use the drafting model from settings (Sonnet).
+- Both use structured JSON output validated with zod, are recorded in `ai_usage`, and
+  count toward the monthly budget.
+- With no key, in rules-only mode, or once the budget is used up, they fall back to
+  `drafts-rules.ts` and `review-rules.ts`.
+- `review-rules.ts` also applies hard caps whatever the AI says:
+  - over 300 characters for a LinkedIn connection note;
+  - "monitoring"/"tracking you" language;
+  - a missing opt-out line in a cold email.
+- Prompts never ask for or infer protected traits.
+
+**Assignment** (`src/lib/outreach/assignment.ts`): `settings.assignment.mode` is
+`manual` or `round_robin`. Round-robin gives each new lead to the least-loaded active
+SDR. It falls back to all active members, and can be narrowed per ICP with `by_icp`.
+Lead locks (`locked_by`, `locked_until`) stop two reps from working the same lead.
+
 ## Front end
 
 - Next.js App Router with Partial Prerendering. The page shell is static and instant,

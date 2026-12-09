@@ -9,6 +9,7 @@ import { AiUnavailableError, classifyWithClaude, type AiUsage } from "./classify
 import { decide } from "./decide";
 import { isDoNotContact } from "./dnc";
 import { prefilter, type PrefilterResult } from "./prefilter";
+import { buildAssignmentState, parseAssignmentSettings, pickOwner, type AssignmentState } from "@/lib/outreach/assignment";
 import { chooseAiMode, parseAiSettings, parseScoringSettings, type AiMode, type AiSettings } from "./settings";
 import type { Classification, IcpRule, SignalRow } from "./types";
 
@@ -25,6 +26,8 @@ export type PipelineContext = {
   monthSpendUsd: number;
   apiKey: string | undefined;
   aiDisabledForRun: boolean;
+  /** Round-robin assignment for new leads (null = manual / not loaded). */
+  assignment?: AssignmentState | null;
 };
 
 export type SignalOutcome = {
@@ -68,7 +71,7 @@ const signalRowSchema = z.object({
 export async function loadPipelineContext(db: SupabaseClient): Promise<PipelineContext> {
   const [icps, settings, spend] = await Promise.all([
     db.from("icps").select("id, slug, name, geography, description, countries, cities, industry_keywords, intent_keywords, negative_keywords, is_active").eq("is_active", true).order("sort_order"),
-    db.from("settings").select("key, value").in("key", ["ai", "scoring"]),
+    db.from("settings").select("key, value").in("key", ["ai", "scoring", "assignment"]),
     db.rpc("ai_spend_summary"),
   ]);
   if (icps.error) throw new Error(`Could not load ICPs: ${icps.error.message}`);
@@ -76,6 +79,7 @@ export async function loadPipelineContext(db: SupabaseClient): Promise<PipelineC
   const byKey = new Map((settings.data ?? []).map((r) => [r.key as string, r.value as unknown]));
   const spendRow = Array.isArray(spend.data) ? spend.data[0] : spend.data;
   return {
+    assignment: await loadAssignment(db, byKey.get("assignment")),
     icps: z.array(icpRowSchema).parse(icps.data ?? []),
     ai: parseAiSettings(byKey.get("ai")),
     scoring: parseScoringSettings(byKey.get("scoring")),
@@ -83,6 +87,29 @@ export async function loadPipelineContext(db: SupabaseClient): Promise<PipelineC
     apiKey: process.env.ANTHROPIC_API_KEY?.trim() || undefined,
     aiDisabledForRun: false,
   };
+}
+
+const OPEN_STATUSES = ["new", "researching", "contacted", "connected", "replied", "meeting_booked", "proposal"];
+
+/** Round-robin needs the team and who holds how many open leads. Never fails the run. */
+async function loadAssignment(db: SupabaseClient, raw: unknown): Promise<AssignmentState | null> {
+  const settings = parseAssignmentSettings(raw);
+  if (settings.mode !== "round_robin") return null;
+  try {
+    const [members, open] = await Promise.all([
+      db.from("team_members").select("id, role, is_active"),
+      db.from("leads").select("owner_id").not("owner_id", "is", null).in("status", OPEN_STATUSES).limit(10000),
+    ]);
+    if (members.error || open.error) throw new Error(members.error?.message ?? open.error?.message);
+    return buildAssignmentState(
+      settings,
+      (members.data ?? []) as { id: string; role: string; is_active: boolean }[],
+      (open.data ?? []).map((r) => r.owner_id as string | null),
+    );
+  } catch (err) {
+    log.warn("pipeline.assignment_load_failed", { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
 }
 
 export function currentAiMode(ctx: PipelineContext): AiMode {
@@ -335,6 +362,7 @@ export async function processOne(
     channels: decision.channels,
     tags,
     is_dnc: isDnc,
+    owner_id: isDnc ? null : pickOwner(ctx.assignment ?? null, decision.icp?.id ?? null),
   };
   let leadId: string;
   const lead = await db.from("leads").insert(leadRow).select("id").single();

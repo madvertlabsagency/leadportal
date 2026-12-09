@@ -1,6 +1,7 @@
 "use client";
 
-import { Clock, MapPin, Zap } from "lucide-react";
+import { ArrowUpRight, Clock, MapPin, Zap } from "lucide-react";
+import Link from "next/link";
 import { forwardRef } from "react";
 import { InitialsAvatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -115,6 +116,16 @@ export const LeadCard = forwardRef<HTMLElement, Props>(function LeadCard({ lead,
           <Badge variant="brand">{INTENT_LABELS[lead.intentType]}</Badge>
           {lead.urgency === "high" ? <Badge className="bg-hot-soft text-hot">Urgent</Badge> : null}
           <SourceBadge kind={lead.sourceKind} />
+          {/* Simulated demo arrivals exist only in the feed, so they have no lead page. */}
+          {lead.id.startsWith("demo-live-") ? null : (
+            <Link
+              href={`/leads/${lead.id}`}
+              className="inline-flex items-center gap-0.5 rounded-full bg-ink px-2.5 py-1 text-[12px] font-medium text-white transition hover:bg-ink/85"
+              data-testid="open-lead"
+            >
+              Open <ArrowUpRight className="size-3.5" aria-hidden />
+            </Link>
+          )}
         </div>
       </footer>
     </article>

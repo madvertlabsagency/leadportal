@@ -15,8 +15,8 @@ quoted word for word with a link to the source. It never builds cold lists.
 | 1 | Project setup, database, sign-in (password or email link), Team page, starting ICPs, Live Feed with realtime | ✅ Done |
 | 2 | Connectors (Google Alerts, RSS, Reddit, manual capture + bookmarklet), AI classification, dedupe, automatic collection, Source health | ✅ Done |
 | 3 | Enrichment from public company websites, decision makers, LinkedIn links, labelled email guesses, re-scoring, full contact row with one-click copy | ✅ Done |
-| 4 | Lead detail, AI outreach drafts, pipeline, tasks, assignment | Next |
-| 5 | Analytics, CSV/XLSX/PDF export, Google Sheets sync, notifications | |
+| 4 | Lead page with decision makers, outreach tracking (including LinkedIn messages you send yourself), day-3/day-7 follow-up reminders, reply outcomes, AI drafts and message scoring, templates, pipeline board, tasks, leads table, team assignment | ✅ Done |
+| 5 | Analytics, CSV/XLSX/PDF export, Google Sheets sync, notifications | Next |
 | 6 | Settings, compliance center, polish, final deploy | |
 
 ---
@@ -30,13 +30,14 @@ quoted word for word with a link to the source. It never builds cold lists.
 5. [Edit your ICPs](#5-edit-your-icps)
 6. [Collect leads automatically (Phase 2)](#6-collect-leads-automatically-phase-2)
 7. [Contact details and lead score (Phase 3)](#7-contact-details-and-lead-score-phase-3)
-8. [Deploy to Vercel](#8-deploy-to-vercel)
-9. [GitHub Actions](#9-github-actions)
-10. [Google service account (Phase 5)](#10-google-service-account-phase-5)
-11. [Running costs](#11-running-costs)
-12. [Data and compliance rules](#12-data-and-compliance-rules)
-13. [Troubleshooting](#13-troubleshooting)
-14. [For developers](#14-for-developers)
+8. [Outreach tracking, follow-ups and pipeline (Phase 4)](#8-outreach-tracking-follow-ups-and-pipeline-phase-4)
+9. [Deploy to Vercel](#9-deploy-to-vercel)
+10. [GitHub Actions](#10-github-actions)
+11. [Google service account (Phase 5)](#11-google-service-account-phase-5)
+12. [Running costs](#12-running-costs)
+13. [Data and compliance rules](#13-data-and-compliance-rules)
+14. [Troubleshooting](#14-troubleshooting)
+15. [For developers](#15-for-developers)
 
 ---
 
@@ -127,7 +128,7 @@ click your name at the bottom of the sidebar.
 
 1. Open **Authentication → URL Configuration**.
    - **Site URL:** `http://localhost:3000` for now. Change it to your live address
-     after you deploy (step 8).
+     after you deploy (step 9).
    - **Redirect URLs:** add `http://localhost:3000/**`. After deploying, also add
      `https://YOUR-APP.vercel.app/**`.
 2. Keep **email sign-in** turned on and leave "Allow new users to sign up" **on**.
@@ -221,7 +222,7 @@ On the Team page an admin can also:
   history. Reactivate them any time.
 
 Adding people with a password needs `SUPABASE_SECRET_KEY` on the server (step 2.6 and
-step 8).
+step 9).
 
 | Role | Can do |
 | --- | --- |
@@ -571,7 +572,117 @@ Until the Settings page arrives (Phase 6), the options are in Supabase:
 
 ---
 
-## 8. Deploy to Vercel
+## 8. Outreach tracking, follow-ups and pipeline (Phase 4)
+
+![Lead page](docs/images/lead-detail.png)
+
+Phase 4 turns the portal into the team's sales workspace. Every lead has its own page,
+every message is logged (including LinkedIn messages you send from your own account),
+and the portal reminds you to follow up when there's no reply.
+
+### 8.1 Apply the Phase 4 database update (once, 1 minute)
+
+1. Open [`supabase/migrations/20261211000001_outreach.sql`](supabase/migrations/20261211000001_outreach.sql)
+   on GitHub, click **Raw**, then select all and copy.
+2. In Supabase go to **SQL Editor → New query**, paste it and click **Run**. You should
+   see *Success*. It is safe to run again.
+
+It adds the outreach log, reply outcomes, follow-up scheduling, message templates and
+saved views. Until you run it, the Live Feed, Capture and Source health keep working,
+and the new pages show "The outreach database update hasn't been applied yet".
+
+> Starting from an empty project instead? `supabase/setup.sql` (step 2.2) already
+> includes it.
+
+### 8.2 What's new, page by page
+
+| Page | What you do there |
+| --- | --- |
+| **Lead page** (click **Open ↗** on a feed card, press **Enter** on a selected card, or click a row in Leads) | Everything about one business: why it's a lead (the quoted post and the score breakdown), its **decision makers** with LinkedIn links, business email and phone, the company, every message sent so far, replies, notes, tasks and the data-source record. Buttons: **Log outreach**, **Got a reply?**, change the stage, assign an owner, **Lock for 2h** so nobody else works it. |
+| **Outreach** | **Add outreach you did outside the portal.** You messaged a founder directly on LinkedIn? Enter their name, role, LinkedIn link, company and what you sent. The portal creates the lead (or adds to the existing one for that company), logs the message and sets the reminder. Below that is the **outreach log**: who was pitched, by whom, on which platform, and whether they replied. Filter by platform, rep or outcome. |
+| **Tasks** | Your follow-ups: **Overdue** (red), **Today**, **Next 7 days**. The red number on **Tasks** in the menu counts what's due. Each task has **Log follow-up**, **Got a reply**, **+1 day** and **Skip**. Managers can switch to **Whole team** to see each rep's workload. |
+| **Pipeline** | A board from **New → Researching → Contacted → Connected → Replied → Meeting booked → Proposal → Won / Lost / Not a fit**. Drag cards between stages (on phones, use the menu on the card). Every move is saved and logged. |
+| **Leads** | A sortable table of every lead with filters (ICP, score, stage, owner, reply, platform, country, dates, "follow-up due"), search, a column chooser, saved views and bulk actions (assign, change stage). The **Pitched outside the portal** view lists everyone you added on the Outreach page. |
+| **Templates** | Reusable messages per platform, step and ICP, with `{first_name}`, `{company}`, `{city}` and `{their_problem}` placeholders. **Score with AI** grades each template for the business it's meant for. **Check a message** scores any message you paste. |
+
+### 8.3 Follow-up reminders
+
+1. When you log a message, the lead moves to **Contacted**.
+2. If they don't reply, a follow-up task appears **3 days** after your first message,
+   then on **day 7**, then one **last check** 4 days later. After that the portal stops
+   reminding you.
+3. When you log the next message, the old reminder closes and the next one is set.
+4. In the log form you can choose **Team schedule**, **Custom** (any number of days)
+   or **None**.
+
+The schedule lives in Supabase **Table Editor → settings → `follow_up`**
+(`days_after_first_touch`, default `[3, 7]`) until the Settings page arrives in Phase 6.
+
+### 8.4 Recording how they responded
+
+Click **Got a reply?** on the lead page, task or outreach log and choose what happened.
+The lead moves automatically:
+
+| Outcome | Lead moves to | Follow-ups |
+| --- | --- | --- |
+| **Interested** | Replied | Optional reminder for the next step (default 2 days) |
+| **Meeting booked** | Meeting booked | Optional reminder to prepare (default 1 day) |
+| **Not now, maybe later** | Replied | Reminder to check back (default 30 days) |
+| **Not interested** | Lost | Stopped. Tick **They asked us not to contact them again** if they asked you to stop. |
+| **Stop: don't contact again** | Not a fit | Stopped. Logging new outreach is blocked. Tick **They asked us not to contact them again** to put the whole company on the Do-Not-Contact list. |
+| **No response** | Lost | Stopped |
+| **Wrong person** | Researching | Reminder to find the right contact (default 2 days) |
+
+Good news never moves a lead backwards. For example, "Interested" on a lead already at
+Proposal stays at Proposal.
+
+### 8.5 AI drafts and message scoring
+
+- **Outreach drafts** on the lead page writes a LinkedIn connection note (300
+  characters max), LinkedIn follow-ups 1–3, a cold email with two follow-ups, a WhatsApp
+  message and a call opener. Pick a tone (Friendly, Professional, Short & direct,
+  Casual), edit anything, then **Copy** and **I sent this** to log it. A set of drafts
+  costs about **$0.03** with Claude Sonnet.
+- **Score it** / **Check & score this message** gives a 0–100 score for the business
+  you're pitching: personal, relevant to their post, clear value, a clear ask, length
+  for the platform, tone and compliance (an opt-out line in cold emails, no "we've been
+  monitoring you"). It lists strengths and fixes and offers an improved version. About
+  **$0.01** per check.
+- Without an Anthropic key, or once the monthly budget is used up, drafts and scores
+  come from built-in rules for free. They're labelled **Rules**.
+
+### 8.6 Team assignment
+
+- **Manual (default):** reps click **Claim lead**. Managers assign leads from the lead
+  page or in bulk from the Leads table.
+- **Round-robin:** in Supabase **Table Editor → settings → `assignment`**, set `mode` to
+  `"round_robin"`. New leads then go to the active SDR with the fewest open leads.
+  Add `"by_icp": {"<icp id>": ["<member id>", …]}` to give an ICP to specific reps.
+- **Lock for 2h** stops teammates from working a lead while you're on it.
+- Daily limits per rep (20 LinkedIn requests, 50 LinkedIn messages, 40 emails, 30
+  WhatsApp, 60 calls) are shown as counters. They warn but never block. Change them in
+  **settings → `daily_limits`**.
+
+### 8.7 Test it (5 minutes)
+
+1. **Outreach** → fill in "Add outreach you did outside the portal" with a test
+   founder: name, role, a LinkedIn link, company, and the message you sent. Click
+   **Save outreach**. The message says the lead was added and when the follow-up
+   reminder is due.
+2. Click **Open the lead**. You'll see the person under **Decision makers & people**,
+   your message under **Outreach**, and **Follow-up in 3 days** at the top.
+3. Click **Log follow-up 1**, choose **WhatsApp** and click **Log**. The reminder moves
+   to day 7.
+4. Click **Got a reply?** → **Interested** → **Save**. The lead moves to **Replied**,
+   the reminder closes, and the reply appears in the timeline.
+5. Open **Pipeline** and drag the card to **Meeting booked**. Open **Tasks** to see
+   what's due today.
+
+![Outreach page](docs/images/outreach.png)
+
+---
+
+## 9. Deploy to Vercel
 
 1. Push this project to GitHub (it is already there if you are reading this on
    GitHub).
@@ -597,7 +708,7 @@ and turn on automatic collection. The only other optional variables are `CRON_SE
 
 ---
 
-## 9. GitHub Actions
+## 10. GitHub Actions
 
 Every push runs the checks automatically: type checks, lint, unit tests, database
 security tests, a production build, and end-to-end tests of the Live Feed, Source
@@ -616,7 +727,7 @@ secrets (**Settings → Secrets and variables → Actions**):
 
 ---
 
-## 10. Google service account (Phase 5)
+## 11. Google service account (Phase 5)
 
 Not needed yet. In Phase 5 the portal mirrors leads into a Google Sheet using a
 *service account*, a robot Google user that only sees sheets you share with it.
@@ -633,21 +744,21 @@ You will:
 
 ---
 
-## 11. Running costs
+## 12. Running costs
 
 | Service | Cost |
 | --- | --- |
 | Supabase Free | $0. 500 MB database, plenty for years of leads. Free projects pause after 7 days with no activity; automatic collection keeps it awake. Old rejected posts are deleted after 30 days. |
-| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 8) |
+| Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 9) |
 | GitHub Actions | $0 |
 | Email (Resend free tier) | $0 at team scale |
-| Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. **AI job board search** (3 searches every 6 hours) adds about **$5 a month**. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts (Phase 4) add a few dollars. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
+| Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. **AI job board search** (3 searches every 6 hours) adds about **$5 a month**. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts cost about $0.03 a set and message scores about $0.01 each (Claude Sonnet), so a few dollars a month. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
 | Contact enrichment | Reading websites and DNS checks are free. Claude reading a team page costs about **$0.0003** per company. The web search fallback (only when the website or owner can't be found for free) costs about **$0.02** per company and is capped at 10 a day, so **$6 a month at most** and usually much less. All of it counts toward the monthly budget cap. |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
 
 ---
 
-## 12. Data and compliance rules
+## 13. Data and compliance rules
 
 These are built into the system, not just guidelines:
 
@@ -673,7 +784,7 @@ These are built into the system, not just guidelines:
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
@@ -700,11 +811,16 @@ These are built into the system, not just guidelines:
 | A card has no email or phone after research | The company publishes none on its site, its site couldn't be found, or its `robots.txt` asks bots to stay away. Use the LinkedIn search link or the original post. |
 | The email icon has an amber dot | It's a guessed address (pattern + the domain accepts mail). Prefer a published address, and verify before a cold email. |
 | The wrong website was found | Correct `website` and `domain` on the company in Supabase **Table Editor → companies**. Values someone entered are never overwritten by enrichment. |
+| Leads, Outreach, Tasks, Pipeline or Templates says "The outreach database update hasn't been applied yet" | Run the Phase 4 SQL file (step 8.1). |
+| "They asked not to be contacted again" when logging outreach | Someone recorded **Stop: don't contact again** for this lead. That's on purpose. A manager can change the outcome by recording a new response. |
+| A follow-up reminder didn't appear | Reminders are only set while the lead is **Contacted** or **Connected** and has no reply recorded, and not when **None** was chosen. Log the message again with a custom number of days if needed. |
+| Drafts or scores say **Rules** | No `ANTHROPIC_API_KEY`, rules-only mode is on, or the monthly AI budget is used up (step 6.2). Rule-based drafts are free and still usable. |
+| Leads you added on the Outreach page aren't in the Live Feed | On purpose: the feed is for leads the portal found. Find them in **Leads → Pitched outside the portal** or on the **Outreach** log. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---
 
-## 14. For developers
+## 15. For developers
 
 Stack: Next.js 16 (App Router, Turbopack, Partial Prerendering), React 19,
 TypeScript strict, Tailwind CSS 4, Radix UI, lucide, zod 4, Supabase (Postgres, RLS,
@@ -721,11 +837,13 @@ npm run db:bundle    # regenerate supabase/setup.sql after editing migrations or
 ```
 
 ```
-src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/; login/, auth/, bot/
+src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/, leads/, outreach/, tasks/, pipeline/, templates/; login/, auth/, bot/
 src/app/api/cron/tick/   scheduled entry point: collect due sources, then process the queue
 src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
 src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
 src/lib/enrich/          Phase 3: website finder, page readers, decision makers, email patterns + MX, queue, re-scoring
+src/lib/outreach/        Phase 4: outreach repo (Supabase + demo), follow-up rules, lead query, assignment, AI drafts/review
+src/components/lead/     lead page panels; src/components/outreach|pipeline|tasks|leads|templates/ the other Phase 4 pages
 src/lib/sources/         Source health data, AI search rotation (ai-search-plan.ts); src/lib/capture/ manual capture data
 src/lib/setup/           starter ICPs/sources/settings added automatically to an empty database
 src/components/feed/     Live Feed UI: lead card, contact row, score badge, toolbar

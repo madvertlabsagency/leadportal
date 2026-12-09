@@ -24,11 +24,12 @@ export type PersonContactFields = {
   instagram_url?: string | null;
 };
 
-const EMAIL_STATUS_NOTE: Record<string, string> = {
+export const EMAIL_STATUS_NOTE: Record<string, string> = {
   public: "published on their site",
   mx_valid: "guessed pattern · domain accepts mail",
   guessed: "guessed pattern · unverified",
   unknown: "source unknown",
+  provided: "added by your team",
 };
 
 /** Only http(s) links are ever rendered as clickable hrefs. */

@@ -15,6 +15,7 @@ export class SupabaseFeedSource implements FeedSource {
       .from("leads")
       .select(FEED_SELECT)
       .eq("is_dnc", false)
+      .neq("source_kind", "outreach")
       .order("created_at", { ascending: false })
       .limit(FEED_PAGE_SIZE);
     if (filter.icpId !== "all") query = query.eq("icp_id", filter.icpId);
@@ -33,6 +34,7 @@ export class SupabaseFeedSource implements FeedSource {
       .select(FEED_SELECT)
       .eq("id", id)
       .eq("is_dnc", false)
+      .neq("source_kind", "outreach")
       .maybeSingle();
     if (error || !data) return null;
     try {

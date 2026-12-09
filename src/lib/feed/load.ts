@@ -52,12 +52,14 @@ export async function loadFeed(): Promise<FeedLoadResult> {
       .from("leads")
       .select(FEED_SELECT)
       .eq("is_dnc", false)
+      .neq("source_kind", "outreach")
       .order("created_at", { ascending: false })
       .limit(FEED_PAGE_SIZE),
     supabase
       .from("leads")
       .select("id, created_at, lead_score, score_tier, channels")
       .eq("is_dnc", false)
+      .neq("source_kind", "outreach")
       .gte("created_at", since)
       .limit(2000),
     supabase.from("icps").select("id, slug, name, color").eq("is_active", true).order("sort_order"),

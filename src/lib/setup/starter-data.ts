@@ -293,4 +293,10 @@ export const STARTER_SETTINGS = [
     description:
       "Contact enrichment from public company websites: email guesses, AI team-page reading, web search fallback and its daily cap.",
   },
+  {
+    key: "assignment",
+    value: { mode: "manual", lock_minutes: 120 },
+    description:
+      "Who gets new leads: manual (reps claim them) or round_robin (shared out among the reps covering each ICP). Lock length in minutes.",
+  },
 ];
