@@ -463,6 +463,11 @@ export class DemoOutreachRepo implements OutreachRepo {
     return this.db.settings?.[key] ?? null;
   }
 
+  async writeSetting(key: string, value: unknown, me: CurrentMember): Promise<void> {
+    if (me.role !== "admin") throw new RepoError("Only admins can change workspace settings.");
+    this.db.settings = { ...this.db.settings, [key]: structuredClone(value) };
+  }
+
   async listLeads(query: LeadQuery, me: CurrentMember) {
     const rows = this.matchLeads(query, me);
     const start = (query.page - 1) * LEADS_PAGE_SIZE;

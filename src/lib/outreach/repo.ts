@@ -39,7 +39,11 @@ export type PipelineFilter = { icpId: string | null; owner: string; q: string };
 export type PipelineColumn = { status: LeadStatus; rows: LeadListItem[]; total: number };
 export type TaskFilter = { scope: "mine" | "all"; includeDone: boolean };
 export type OutreachLogFilter = { platform: Platform | null; sentBy: string | null; outcome: Outcome | "waiting" | null; limit: number };
-export type Preferences = { savedViews?: { name: string; query: string }[] };
+export type Preferences = {
+  savedViews?: { name: string; query: string }[];
+  /** Which emails this person gets (morning digest, hot-lead alerts). */
+  notifications?: { digestEmail?: boolean; hotAlertEmail?: boolean };
+};
 export type DraftToSave = { channel: DraftChannel; subject: string | null; body: string };
 export type AiUsageRecord = {
   model: string;
@@ -73,6 +77,8 @@ export interface OutreachRepo {
   leadDetail(id: string, me: CurrentMember): Promise<LeadDetail | null>;
   /** A raw value from the settings table (status written by background jobs), or null. */
   readSetting(key: string): Promise<unknown>;
+  /** Saves a workspace setting. Admins only (enforced by row-level security when live). */
+  writeSetting(key: string, value: unknown, me: CurrentMember): Promise<void>;
   listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }>;
   /**
    * Every lead in a Leads view (same filters and sort), or just the given ids, for exports.

@@ -259,6 +259,13 @@ export class SupabaseOutreachRepo implements OutreachRepo {
     return data?.value ?? null;
   }
 
+  async writeSetting(key: string, value: unknown, me: CurrentMember): Promise<void> {
+    const { data, error } = await this.db.from("settings").upsert({ key, value, updated_by: me.id }, { onConflict: "key" }).select("key");
+    if (error) throw new RepoError(/row-level security|permission/i.test(error.message) ? "Only admins can change workspace settings." : friendlyDbError(error, "Couldn't save the setting."));
+    if (!data?.length) throw new RepoError("Only admins can change workspace settings.");
+    this.settingsPromise = undefined;
+  }
+
   async listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }> {
     const from = (query.page - 1) * LEADS_PAGE_SIZE;
     const { data, error, count } = await this.leadListQuery(query, me, null).range(from, from + LEADS_PAGE_SIZE - 1);

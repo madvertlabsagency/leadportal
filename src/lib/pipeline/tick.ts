@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
 import { enrichPending, type EnrichmentRunSummary } from "@/lib/enrich/run";
 import { ensureStarterData } from "@/lib/setup/starter";
+import { runNotifications } from "@/lib/notify/run";
 import { syncLeadsToSheets } from "@/lib/sheets/sync";
 import { collectDueSources, type SourceRunResult } from "./collect";
 import { currentAiMode, loadPipelineContext, processSignals, type SignalOutcome } from "./process";
@@ -17,6 +18,7 @@ export type TickSummary = {
   aiMode: string;
   purged: { signals: number; runs: number } | null;
   sheets: string | null;
+  notifications: { alerts: string; digest: string } | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -59,6 +61,16 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
     }
   }
 
+  // Notifications: instant hot-lead alerts, and the morning digest once it's due.
+  let notifications: TickSummary["notifications"] = null;
+  if (deadline - Date.now() > 12_000) {
+    try {
+      notifications = await runNotifications(db);
+    } catch (err) {
+      log.error("tick.notifications_failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   // Enrichment: read the public websites of new leads' companies with the time that is left.
   let enrichment: EnrichmentRunSummary | null = null;
   try {
@@ -88,6 +100,7 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
     aiMode,
     purged,
     sheets,
+    notifications,
   };
 
   await db.from("settings").upsert(
