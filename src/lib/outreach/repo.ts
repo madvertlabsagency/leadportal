@@ -71,6 +71,8 @@ export interface OutreachRepo {
   dueTaskCount(memberId: string): Promise<number>;
 
   leadDetail(id: string, me: CurrentMember): Promise<LeadDetail | null>;
+  /** A raw value from the settings table (status written by background jobs), or null. */
+  readSetting(key: string): Promise<unknown>;
   listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }>;
   /**
    * Every lead in a Leads view (same filters and sort), or just the given ids, for exports.

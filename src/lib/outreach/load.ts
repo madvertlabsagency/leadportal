@@ -3,6 +3,7 @@ import "server-only";
 import { connection } from "next/server";
 import { requireMember, type CurrentMember } from "@/lib/auth";
 import type { IcpSummary } from "@/lib/leads/types";
+import { SHEETS_STATE_KEY, sheetsStatus, type SheetsStatus } from "@/lib/sheets/status";
 import type { Platform } from "./constants";
 import { outreachAiStatus } from "./ai";
 import type { LeadQuery } from "./lead-query";
@@ -67,12 +68,13 @@ export type LeadsTableData = WorkspaceBase & {
   rows: LeadListItem[];
   total: number;
   savedViews: NonNullable<Preferences["savedViews"]>;
+  sheets: SheetsStatus;
 };
 
 export async function loadLeadsTable(query: LeadQuery): Promise<LeadsTableData> {
   const { member, repo, data } = await base();
-  const [{ rows, total }, prefs] = await Promise.all([repo.listLeads(query, member), repo.preferences(member)]);
-  return { ...data, rows, total, savedViews: prefs.savedViews ?? [] };
+  const [{ rows, total }, prefs, sheetsState] = await Promise.all([repo.listLeads(query, member), repo.preferences(member), repo.readSetting(SHEETS_STATE_KEY)]);
+  return { ...data, rows, total, savedViews: prefs.savedViews ?? [], sheets: sheetsStatus(sheetsState) };
 }
 
 export type PipelineData = WorkspaceBase & { columns: PipelineColumn[] };

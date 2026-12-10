@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
 import { enrichPending, type EnrichmentRunSummary } from "@/lib/enrich/run";
 import { ensureStarterData } from "@/lib/setup/starter";
+import { syncLeadsToSheets } from "@/lib/sheets/sync";
 import { collectDueSources, type SourceRunResult } from "./collect";
 import { currentAiMode, loadPipelineContext, processSignals, type SignalOutcome } from "./process";
 import { AI_MODE_LABEL } from "./settings";
@@ -15,6 +16,7 @@ export type TickSummary = {
   enrichment: EnrichmentRunSummary | null;
   aiMode: string;
   purged: { signals: number; runs: number } | null;
+  sheets: string | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -46,6 +48,17 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
     if (outcomes.length === 0 || released > 0) break;
   }
 
+  // Google Sheets mirror (self-throttled to every 15 minutes; a few seconds when it runs).
+  let sheets: TickSummary["sheets"] = null;
+  if (deadline - Date.now() > 15_000) {
+    try {
+      const result = await syncLeadsToSheets(db, { trigger: options.trigger });
+      sheets = result.status === "ok" ? `ok (${result.rows} rows)` : result.status === "error" ? `error: ${result.error}` : result.status;
+    } catch (err) {
+      log.error("tick.sheets_failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   // Enrichment: read the public websites of new leads' companies with the time that is left.
   let enrichment: EnrichmentRunSummary | null = null;
   try {
@@ -74,6 +87,7 @@ export async function runTick(options: { trigger: string; budgetMs?: number; sou
     enrichment,
     aiMode,
     purged,
+    sheets,
   };
 
   await db.from("settings").upsert(

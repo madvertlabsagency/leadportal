@@ -46,6 +46,9 @@ import {
   type TemplateInput,
 } from "@/lib/outreach/schemas";
 import { getOutreachRepo } from "@/lib/outreach/server";
+import { syncLeadsToSheets } from "@/lib/sheets/sync";
+import { createSupabaseAdminClient, hasAdminCredentials } from "@/lib/supabase/admin";
+import { isDemoMode } from "@/lib/env";
 import type { DraftItem, MessageReview } from "@/lib/outreach/types";
 import { STATUS_LABELS } from "@/lib/leads/format";
 import type { LeadStatus } from "@/lib/leads/types";
@@ -493,5 +496,24 @@ export async function deleteView(input: { name: string }): Promise<ActionResult>
     await repo.savePreferences({ savedViews: (prefs.savedViews ?? []).filter((v) => v.name !== input.name) }, member);
     refresh();
     return { ok: true, message: "View removed." };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Google Sheets mirror
+// ---------------------------------------------------------------------------
+export async function syncSheetsNow(): Promise<ActionResult<{ rows: number }>> {
+  const member = await me();
+  if (!member) return NOT_SIGNED_IN;
+  if (member.role === "sdr") return { ok: false, error: "Ask an admin or manager to sync the sheet." };
+  if (isDemoMode) return { ok: false, error: "Demo mode has no Google Sheet. Add the Google keys in Vercel to turn the mirror on." };
+  if (!hasAdminCredentials()) return { ok: false, error: "The server key (SUPABASE_SECRET_KEY) is missing, so the sheet can't be filled." };
+  return run("sheets.sync_now_failed", async () => {
+    const result = await syncLeadsToSheets(createSupabaseAdminClient(), { trigger: `manual:${member.id}`, force: true });
+    refresh();
+    if (result.status === "not_configured") return { ok: false, error: result.problem ?? "Google Sheets isn't set up yet. See the README, section 11." };
+    if (result.status === "error") return { ok: false, error: result.error };
+    if (result.status === "skipped") return { ok: true, message: "The sheet was just synced." };
+    return { ok: true, message: `Synced ${result.rows} lead${result.rows === 1 ? "" : "s"} to Google Sheets.`, data: { rows: result.rows } };
   });
 }

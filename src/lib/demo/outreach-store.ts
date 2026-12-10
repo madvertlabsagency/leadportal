@@ -60,6 +60,8 @@ type Db = {
   preferences: Map<string, Preferences>;
   seq: number;
   history?: DemoHistory;
+  /** Status values background jobs would write to the settings table. */
+  settings?: Record<string, unknown>;
 };
 
 const DAY = 86_400_000;
@@ -455,6 +457,10 @@ export class DemoOutreachRepo implements OutreachRepo {
       if (term && ![l.company_name, l.person_name, l.summary].some((v) => String(v ?? "").toLowerCase().includes(term))) return false;
       return true;
     });
+  }
+
+  async readSetting(key: string): Promise<unknown> {
+    return this.db.settings?.[key] ?? null;
   }
 
   async listLeads(query: LeadQuery, me: CurrentMember) {

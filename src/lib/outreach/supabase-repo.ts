@@ -250,6 +250,15 @@ export class SupabaseOutreachRepo implements OutreachRepo {
     };
   }
 
+  async readSetting(key: string): Promise<unknown> {
+    const { data, error } = await this.db.from("settings").select("value").eq("key", key).maybeSingle();
+    if (error) {
+      log.warn("settings.read_failed", { key, error: error.message });
+      return null;
+    }
+    return data?.value ?? null;
+  }
+
   async listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }> {
     const from = (query.page - 1) * LEADS_PAGE_SIZE;
     const { data, error, count } = await this.leadListQuery(query, me, null).range(from, from + LEADS_PAGE_SIZE - 1);

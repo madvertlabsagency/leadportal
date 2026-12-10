@@ -15,6 +15,7 @@ import { SourceIcon } from "@/components/feed/source-badge";
 import { InitialsAvatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ExportMenu } from "./export-menu";
+import { SheetsDot, SheetsStatusPanel, sheetsTone } from "./sheets-status";
 import { useNow } from "@/lib/feed/use-now";
 import { STATUS_LABELS, countryFlag, sourceLabel, timeAgo } from "@/lib/leads/format";
 import { LEAD_STATUSES, type LeadStatus } from "@/lib/leads/types";
@@ -189,7 +190,12 @@ export function LeadsTable({ data, query, renderedAt }: { data: LeadsTableData; 
         <Button variant={showFilters ? "ink" : "secondary"} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
           <Filter /> Filters
         </Button>
-        <ExportMenu search={currentSearch} total={data.total} />
+        <ExportMenu
+          search={currentSearch}
+          total={data.total}
+          badge={data.sheets.configured ? <SheetsDot tone={sheetsTone(data.sheets)} className="-mr-1" /> : null}
+          footer={<SheetsStatusPanel status={data.sheets} now={now} canSync={isManager} />}
+        />
         <div className="relative">
           <Button variant="secondary" onClick={() => setShowColumns((v) => !v)} aria-expanded={showColumns}>
             <Columns3 /> Columns

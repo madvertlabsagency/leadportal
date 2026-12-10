@@ -48,6 +48,7 @@ export function ExportMenu({
   selectedIds,
   tone = "light",
   footer,
+  badge,
 }: {
   /** The Leads view's query string (without "?"). */
   search: string;
@@ -55,6 +56,8 @@ export function ExportMenu({
   selectedIds?: string[];
   tone?: "light" | "dark";
   footer?: ReactNode;
+  /** A small status mark on the button (e.g. the Google Sheets mirror's health). */
+  badge?: ReactNode;
 }) {
   const [busy, setBusy] = useState<Format | null>(null);
   const selection = selectedIds && selectedIds.length > 0 ? selectedIds : null;
@@ -94,6 +97,7 @@ export function ExportMenu({
         >
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Download className="size-4" aria-hidden />}
           Export
+          {badge}
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
