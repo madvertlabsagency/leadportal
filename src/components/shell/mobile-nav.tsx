@@ -18,7 +18,10 @@ export function MobileNav({ footer, badges }: { footer?: ReactNode; badges?: Nav
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/25 backdrop-blur-sm" />
-        <Dialog.Content className="app-backdrop fixed inset-y-0 left-0 z-50 flex w-[290px] flex-col gap-6 p-4 shadow-glass-lg">
+        <Dialog.Content
+          className="app-backdrop fixed inset-y-0 left-0 z-50 flex w-[290px] max-w-[85vw] flex-col gap-6 overflow-y-auto p-4 shadow-glass-lg"
+          style={{ paddingTop: "max(1rem, env(safe-area-inset-top))", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        >
           <div className="flex items-center justify-between">
             <Dialog.Title className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
               <BrandTile className="size-8" /> Madvert Labs

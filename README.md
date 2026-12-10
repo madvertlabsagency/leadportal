@@ -3,7 +3,8 @@
 A private portal for the Madvert Labs team. It finds businesses that are **publicly
 asking for help right now**, such as a solar installer in Texas posting "our cost per
 lead is killing us", or a Dubai fit-out studio hiring a "Meta ads specialist". It
-shows them in a live feed with every public way to reach them.
+shows them in a live feed with every public way to reach them. It installs as an app
+on phones and laptops ([how](#install-it-as-an-app-phones-and-laptops)).
 
 **Only intent leads.** A business appears only when there is a public signal of need,
 quoted word for word with a link to the source. It never builds cold lists.
@@ -706,6 +707,23 @@ Then follow [step 6](#6-collect-leads-automatically-phase-2) to add `ANTHROPIC_A
 and turn on automatic collection. The only other optional variables are `CRON_SECRET`,
 `BOT_CONTACT_EMAIL` (shown on the public `/bot` page) and the Reddit keys.
 
+
+### Install it as an app (phones and laptops)
+
+Once it's deployed, everyone can install the portal like an app. It gets its own icon,
+opens full screen without the browser bar, and has a tab bar at the bottom on phones.
+No App Store or Play Store is needed, and updates arrive by themselves.
+
+| Device | How |
+| --- | --- |
+| **Android** (Chrome, Edge, Samsung Internet) | Open the portal. Tap **Install** on the "Install Madvert Leads" card, or open the browser menu (⋮) and choose **Install app**. |
+| **iPhone / iPad** (Safari or Chrome) | Open the portal and tap **Install**. The portal shows the two taps: **Share** → **Add to Home Screen**. Sign in once inside the app. |
+| **Windows / Mac / Chromebook** (Chrome or Edge) | Click **Install app** at the bottom of the left menu, or the install icon at the right of the address bar. |
+| **Mac Safari** | **File → Add to Dock**. |
+
+If the network drops, the app shows a friendly "You're offline" page and reloads by
+itself when you're back. Lead data is never stored on the device.
+
 ---
 
 ## 10. GitHub Actions
@@ -816,6 +834,7 @@ These are built into the system, not just guidelines:
 | A follow-up reminder didn't appear | Reminders are only set while the lead is **Contacted** or **Connected** and has no reply recorded, and not when **None** was chosen. Log the message again with a custom number of days if needed. |
 | Drafts or scores say **Rules** | No `ANTHROPIC_API_KEY`, rules-only mode is on, or the monthly AI budget is used up (step 6.2). Rule-based drafts are free and still usable. |
 | Leads you added on the Outreach page aren't in the Live Feed | On purpose: the feed is for leads the portal found. Find them in **Leads → Pitched outside the portal** or on the **Outreach** log. |
+| There's no **Install app** button | The browser can't install apps (for example Firefox on a laptop), or it's already installed. On iPhone use Share → Add to Home Screen. After "Not now" on a phone, the card hides for 14 days; use the menu (☰) → **Install app**. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---

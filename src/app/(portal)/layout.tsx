@@ -2,6 +2,8 @@ import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { BrandTile } from "@/components/brand/logo";
+import { InstallAppButton, InstallBanner } from "@/components/pwa/install-app";
+import { BottomNav, BottomNavView } from "@/components/shell/bottom-nav";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { NavLinks, NavLinksView } from "@/components/shell/nav-links";
 import { DueTasksBadge } from "@/components/shell/due-tasks-badge";
@@ -57,17 +59,35 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
         </Suspense>
         <div className="mt-auto space-y-3">
           {isDemoMode ? <DemoNotice /> : null}
+          <InstallAppButton />
           {userCard}
         </div>
       </aside>
 
       <div className="lg:pl-[264px]">
-        <header className="sticky top-0 z-30 flex h-[60px] items-center gap-2 border-b border-white/80 bg-white/70 px-3 backdrop-blur-xl lg:hidden">
-          <MobileNav footer={userCard} badges={badges} />
+        <header
+          className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/80 bg-white/70 px-3 backdrop-blur-xl lg:hidden"
+          style={{ paddingTop: "env(safe-area-inset-top)", height: "calc(60px + env(safe-area-inset-top))" }}
+        >
+          <MobileNav
+            footer={
+              <div className="space-y-3">
+                <InstallAppButton />
+                {userCard}
+              </div>
+            }
+            badges={badges}
+          />
           <Brand />
         </header>
-        <main className="mx-auto w-full max-w-[1040px] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">{children}</main>
+        <main className="mx-auto w-full max-w-[1040px] px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:px-6 lg:px-10 lg:py-9">
+          {children}
+        </main>
       </div>
+      <Suspense fallback={<BottomNavView pathname={null} badges={badges} />}>
+        <BottomNav badges={badges} />
+      </Suspense>
+      <InstallBanner />
     </div>
   );
 }

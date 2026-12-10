@@ -73,7 +73,7 @@ test.describe("Outreach tracking (demo mode)", () => {
   test("leads table, pipeline and tasks load with sample data", async ({ page }) => {
     await page.goto("/leads?tier=hot");
     await ready(page, "leads-table");
-    await expect(page.getByTestId("lead-row").first()).toBeVisible();
+    await expect(page.locator('[data-testid="lead-row"]:visible').first()).toBeVisible();
 
     await page.goto("/pipeline");
     await ready(page, "pipeline-board");

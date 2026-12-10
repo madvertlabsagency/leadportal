@@ -9,7 +9,7 @@ export function DailyCounters({ limits, usage, className }: { limits: DailyLimit
     <section className={cn("glass rounded-[20px] p-4", className)} aria-label="Today's outreach limits" data-testid="daily-counters">
       <p className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold">
         <Gauge className="size-4 text-brand" aria-hidden /> Your sends today
-        <span className="font-normal text-subtle-foreground">· daily limits keep accounts safe</span>
+        <span className="hidden font-normal text-subtle-foreground sm:inline">· daily limits keep accounts safe</span>
       </p>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {DAILY_LIMIT_KEYS.map((key) => {

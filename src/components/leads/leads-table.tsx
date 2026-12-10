@@ -347,9 +347,42 @@ export function LeadsTable({ data, query, renderedAt }: { data: LeadsTableData; 
       ) : null}
 
       {/* Table */}
-      <div className="glass overflow-hidden rounded-[20px]">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-[13px]" data-testid="leads-table">
+      <div className="glass overflow-hidden rounded-[20px]" data-testid="leads-table">
+        {/* Phones: one card per lead. */}
+        {data.rows.length > 0 ? (
+          <div className="md:hidden">
+            <label className="flex items-center gap-2.5 border-b border-border/80 px-4 py-2.5 text-[12px] font-semibold tracking-wide text-subtle-foreground uppercase">
+              <input
+                type="checkbox"
+                checked={allOnPage}
+                onChange={() => setSelected(allOnPage ? new Set() : new Set(data.rows.map((r) => r.id)))}
+                className="size-4 accent-[#0f6bff]"
+              />
+              Select all
+            </label>
+            <ul className="divide-y divide-border/60">
+              {data.rows.map((lead) => (
+                <MobileRow
+                  key={lead.id}
+                  lead={lead}
+                  now={now}
+                  selected={selected.has(lead.id)}
+                  onToggle={() =>
+                    setSelected((s) => {
+                      const next = new Set(s);
+                      if (next.has(lead.id)) next.delete(lead.id);
+                      else next.add(lead.id);
+                      return next;
+                    })
+                  }
+                />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {/* Tablets and laptops: the full table. */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[720px] text-left text-[13px]">
             <thead>
               <tr className="border-b border-border/80 text-[11.5px] font-semibold tracking-wide text-subtle-foreground uppercase">
                 <th className="w-10 py-2.5 pl-4">
@@ -489,6 +522,74 @@ function SaveViewButton({ search, disabled }: { search: string; disabled: boolea
         <Trash2 />
       </Button>
     </form>
+  );
+}
+
+function MobileRow({ lead, now, selected, onToggle }: { lead: LeadListItem; now: number; selected: boolean; onToggle: () => void }) {
+  const router = useRouter();
+  const title = lead.companyName ?? lead.personName ?? "Unknown company";
+  const due = lead.nextFollowUpAt && !CLOSED_STATUSES.includes(lead.status) ? dueLabel(lead.nextFollowUpAt, new Date(now)) : null;
+  const href = `/leads/${lead.id}`;
+  return (
+    <li
+      className={cn("flex cursor-pointer gap-3 px-4 py-3 transition active:bg-white/80", selected && "bg-brand/[0.05]")}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a,button,input,select,label")) return;
+        router.push(href);
+      }}
+      data-testid="lead-row"
+    >
+      <label className="-m-2 flex h-fit p-2" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" aria-label={`Select ${title}`} checked={selected} onChange={onToggle} className="size-4 accent-[#0f6bff]" />
+      </label>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <Link href={href} className="line-clamp-2 text-[14.5px] leading-snug font-semibold">
+            {title}
+          </Link>
+          <span className={cn("inline-flex min-w-9 shrink-0 justify-center rounded-lg px-1.5 py-0.5 text-[12.5px] font-semibold tabular-nums", TIER_STYLE[lead.scoreTier])}>
+            {lead.leadScore}
+          </span>
+        </div>
+        {lead.personName ? (
+          <p className="truncate text-[12.5px] text-muted-foreground">
+            {lead.personName}
+            {lead.personRole ? ` · ${lead.personRole}` : ""}
+          </p>
+        ) : null}
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <StatusPill status={lead.status} />
+          {lead.outcome ? <OutcomeBadge outcome={lead.outcome} /> : null}
+          {lead.icp ? (
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+              <span className="size-1.5 rounded-full" style={{ backgroundColor: lead.icp.color }} aria-hidden />
+              {lead.icp.name}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+          {lead.outreachCount > 0 ? (
+            <span className="inline-flex items-center gap-1.5">
+              {lead.lastOutreachPlatform ? <PlatformIcon platform={lead.lastOutreachPlatform} /> : null}
+              {lead.outreachCount}× {lead.lastOutreachAt ? timeAgo(lead.lastOutreachAt, new Date(now)) : null}
+            </span>
+          ) : (
+            <span>Not contacted · found {timeAgo(lead.createdAt, new Date(now))}</span>
+          )}
+          {due ? (
+            <span className={cn("inline-flex items-center gap-1", due.overdue ? "font-semibold text-hot" : due.today ? "font-semibold text-[#9a5b00]" : "")}>
+              <BellRing className="size-3" aria-hidden /> {due.text}
+            </span>
+          ) : null}
+          {lead.owner ? (
+            <span className="inline-flex items-center gap-1">
+              <InitialsAvatar name={lead.owner.name} className="size-4 text-[8px] ring-1" />
+              {lead.owner.name.split(" ")[0]}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </li>
   );
 }
 
