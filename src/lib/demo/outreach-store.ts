@@ -5,7 +5,7 @@ import { mapFeedRow } from "@/lib/leads/feed-query";
 import { LEAD_STATUSES, type IcpSummary, type LeadStatus } from "@/lib/leads/types";
 import { DAILY_LIMIT_KEYS, dailyLimitKey, DEFAULT_DAILY_LIMITS, DEFAULT_FOLLOW_UP_DAYS, PLATFORM_LABELS, type Outcome } from "@/lib/outreach/constants";
 import { isLastCheck, nextFollowUpDue, statusAfterOutcome } from "@/lib/outreach/follow-up";
-import { dayRange, LEADS_PAGE_SIZE, type LeadQuery } from "@/lib/outreach/lead-query";
+import { dayRange, DEFAULT_LEAD_QUERY, LEADS_PAGE_SIZE, type LeadQuery } from "@/lib/outreach/lead-query";
 import {
   mapCompany,
   mapDrafts,
@@ -458,6 +458,21 @@ export class DemoOutreachRepo implements OutreachRepo {
   }
 
   async listLeads(query: LeadQuery, me: CurrentMember) {
+    const rows = this.matchLeads(query, me);
+    const start = (query.page - 1) * LEADS_PAGE_SIZE;
+    return { rows: mapLeadListItems(rows.slice(start, start + LEADS_PAGE_SIZE).map((l) => this.joined(l)), MEMBERS), total: rows.length };
+  }
+
+  async exportLeads(query: LeadQuery, me: CurrentMember, opts: { ids: string[] | null; limit: number }) {
+    let rows = this.matchLeads(opts.ids ? { ...DEFAULT_LEAD_QUERY, sort: query.sort } : query, me);
+    if (opts.ids) {
+      const wanted = new Set(opts.ids);
+      rows = rows.filter((l) => wanted.has(l.id as string));
+    }
+    return { rows: mapLeadListItems(rows.slice(0, opts.limit).map((l) => this.joined(l)), MEMBERS), total: rows.length };
+  }
+
+  private matchLeads(query: LeadQuery, me: CurrentMember): Row[] {
     const range = dayRange(query.from, query.to);
     const now = iso(Date.now());
     let rows = this.filterLeads({ icpId: query.icp, owner: query.owner, q: query.q }, me).filter((l) => {
@@ -492,8 +507,7 @@ export class DemoOutreachRepo implements OutreachRepo {
             ? by("next_follow_up_at", 1)
             : by("created_at", -1),
     );
-    const start = (query.page - 1) * LEADS_PAGE_SIZE;
-    return { rows: mapLeadListItems(rows.slice(start, start + LEADS_PAGE_SIZE).map((l) => this.joined(l)), MEMBERS), total: rows.length };
+    return rows;
   }
 
   async pipeline(filter: PipelineFilter, me: CurrentMember): Promise<PipelineColumn[]> {

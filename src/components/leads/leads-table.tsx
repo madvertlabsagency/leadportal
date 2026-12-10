@@ -14,6 +14,7 @@ import { useAction } from "@/components/outreach/use-action";
 import { SourceIcon } from "@/components/feed/source-badge";
 import { InitialsAvatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { ExportMenu } from "./export-menu";
 import { useNow } from "@/lib/feed/use-now";
 import { STATUS_LABELS, countryFlag, sourceLabel, timeAgo } from "@/lib/leads/format";
 import { LEAD_STATUSES, type LeadStatus } from "@/lib/leads/types";
@@ -188,6 +189,7 @@ export function LeadsTable({ data, query, renderedAt }: { data: LeadsTableData; 
         <Button variant={showFilters ? "ink" : "secondary"} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
           <Filter /> Filters
         </Button>
+        <ExportMenu search={currentSearch} total={data.total} />
         <div className="relative">
           <Button variant="secondary" onClick={() => setShowColumns((v) => !v)} aria-expanded={showColumns}>
             <Columns3 /> Columns
@@ -340,6 +342,7 @@ export function LeadsTable({ data, query, renderedAt }: { data: LeadsTableData; 
               </option>
             ))}
           </select>
+          <ExportMenu search={currentSearch} total={data.total} selectedIds={[...selected]} tone="dark" />
           <Button size="sm" variant="ghost" className="ml-auto text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setSelected(new Set())}>
             Clear
           </Button>

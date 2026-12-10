@@ -251,7 +251,34 @@ export class SupabaseOutreachRepo implements OutreachRepo {
   }
 
   async listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }> {
+    const from = (query.page - 1) * LEADS_PAGE_SIZE;
+    const { data, error, count } = await this.leadListQuery(query, me, null).range(from, from + LEADS_PAGE_SIZE - 1);
+    if (error) throw new Error(friendlyDbError(error, `Couldn't load leads: ${error.message}`));
+    return { rows: mapLeadListItems(data ?? [], await this.members()), total: count ?? 0 };
+  }
+
+  async exportLeads(query: LeadQuery, me: CurrentMember, opts: { ids: string[] | null; limit: number }): Promise<{ rows: LeadListItem[]; total: number }> {
+    const PAGE = 1000;
+    const rows: unknown[] = [];
+    let total = 0;
+    for (let from = 0; from < opts.limit; from += PAGE) {
+      const to = Math.min(from + PAGE, opts.limit) - 1;
+      const { data, error, count } = await this.leadListQuery(query, me, opts.ids).range(from, to);
+      if (error) throw new Error(friendlyDbError(error, `Couldn't export leads: ${error.message}`));
+      total = count ?? total;
+      rows.push(...(data ?? []));
+      if (!data || data.length < to - from + 1) break;
+    }
+    return { rows: mapLeadListItems(rows, await this.members()), total: Math.max(total, rows.length) };
+  }
+
+  /** The Leads table's query: filters and sort, no paging. With ids, only those leads (filters ignored). */
+  private leadListQuery(query: LeadQuery, me: CurrentMember, ids: string[] | null) {
     let q = this.db.from("leads").select(LIST_SELECT, { count: "exact" }).eq("is_dnc", false);
+    if (ids) {
+      q = q.in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
+      query = { ...query, icp: null, owner: "all", q: "", tier: null, status: [], source: null, origin: "all", has: [], outcome: null, followUp: null, country: null, from: null, to: null };
+    }
     q = this.applyCommonFilters(q, { icpId: query.icp, owner: query.owner, q: query.q }, me);
     if (query.tier) q = q.eq("score_tier", query.tier);
     if (query.status.length) q = q.in("status", query.status);
@@ -280,10 +307,8 @@ export class SupabaseOutreachRepo implements OutreachRepo {
       default:
         q = q.order("created_at", { ascending: false });
     }
-    const from = (query.page - 1) * LEADS_PAGE_SIZE;
-    const { data, error, count } = await q.range(from, from + LEADS_PAGE_SIZE - 1);
-    if (error) throw new Error(friendlyDbError(error, `Couldn't load leads: ${error.message}`));
-    return { rows: mapLeadListItems(data ?? [], await this.members()), total: count ?? 0 };
+    // A stable tie-breaker so pages never repeat or skip a lead.
+    return q.order("id", { ascending: true });
   }
 
   // Shared by the table and the board. The query builder's generics are too deep to name here.

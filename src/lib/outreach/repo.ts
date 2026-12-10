@@ -72,6 +72,11 @@ export interface OutreachRepo {
 
   leadDetail(id: string, me: CurrentMember): Promise<LeadDetail | null>;
   listLeads(query: LeadQuery, me: CurrentMember): Promise<{ rows: LeadListItem[]; total: number }>;
+  /**
+   * Every lead in a Leads view (same filters and sort), or just the given ids, for exports.
+   * Never returns more than `limit` rows; `total` says how many matched.
+   */
+  exportLeads(query: LeadQuery, me: CurrentMember, opts: { ids: string[] | null; limit: number }): Promise<{ rows: LeadListItem[]; total: number }>;
   pipeline(filter: PipelineFilter, me: CurrentMember): Promise<PipelineColumn[]>;
   tasks(filter: TaskFilter, me: CurrentMember): Promise<TaskItem[]>;
   outreachLog(filter: OutreachLogFilter, me: CurrentMember): Promise<OutreachLogItem[]>;

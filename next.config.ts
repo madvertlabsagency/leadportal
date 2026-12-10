@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // PDF lead reports read their fonts and logo from disk at runtime.
+  outputFileTracingIncludes: {
+    "/api/export/leads": ["./src/lib/export/fonts/*.ttf", "./public/icons/icon-192.png"],
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {
