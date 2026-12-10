@@ -17,8 +17,8 @@ quoted word for word with a link to the source. It never builds cold lists.
 | 2 | Connectors (Google Alerts, RSS, Reddit, manual capture + bookmarklet), AI classification, dedupe, automatic collection, Source health | ✅ Done |
 | 3 | Enrichment from public company websites, decision makers, LinkedIn links, labelled email guesses, re-scoring, full contact row with one-click copy | ✅ Done |
 | 4 | Lead page with decision makers, outreach tracking (including LinkedIn messages you send yourself), day-3/day-7 follow-up reminders, reply outcomes, AI drafts and message scoring, templates, pipeline board, tasks, leads table, team assignment | ✅ Done |
-| 5 | Analytics, CSV/XLSX/PDF export, Google Sheets sync, notifications | Next |
-| 6 | Settings, compliance center, polish, final deploy | |
+| 5 | Analytics, CSV/Excel/PDF export, Google Sheets mirror, morning digest and hot-lead alerts by email, Slack and Telegram, Settings → Notifications | ✅ Done |
+| 6 | Settings, compliance center, polish, final deploy | Next |
 
 ---
 
@@ -34,7 +34,7 @@ quoted word for word with a link to the source. It never builds cold lists.
 8. [Outreach tracking, follow-ups and pipeline (Phase 4)](#8-outreach-tracking-follow-ups-and-pipeline-phase-4)
 9. [Deploy to Vercel](#9-deploy-to-vercel)
 10. [GitHub Actions](#10-github-actions)
-11. [Google service account (Phase 5)](#11-google-service-account-phase-5)
+11. [Analytics, exports, Google Sheets and notifications (Phase 5)](#11-analytics-exports-google-sheets-and-notifications-phase-5)
 12. [Running costs](#12-running-costs)
 13. [Data and compliance rules](#13-data-and-compliance-rules)
 14. [Troubleshooting](#14-troubleshooting)
@@ -730,7 +730,7 @@ itself when you're back. Lead data is never stored on the device.
 
 Every push runs the checks automatically: type checks, lint, unit tests, database
 security tests, a production build, and end-to-end tests of the Live Feed, Source
-health, Capture and Team pages. See the
+health, Capture, Team, outreach pages, Analytics, exports and Settings. See the
 **Actions** tab on GitHub. **No secrets are needed for this.**
 
 Collection is scheduled by Supabase, not GitHub (step 6.3, and
@@ -745,20 +745,158 @@ secrets (**Settings → Secrets and variables → Actions**):
 
 ---
 
-## 11. Google service account (Phase 5)
+## 11. Analytics, exports, Google Sheets and notifications (Phase 5)
 
-Not needed yet. In Phase 5 the portal mirrors leads into a Google Sheet using a
-*service account*, a robot Google user that only sees sheets you share with it.
-You will:
+![Analytics](docs/images/analytics.png)
 
-1. Create a project at <https://console.cloud.google.com> and enable the **Google
-   Sheets API**.
-2. Go to **IAM & Admin → Service Accounts → Create service account**, then **Keys →
-   Add key → JSON** and download the file.
-3. Share your Google Sheet with the service account's email (`…@….iam.gserviceaccount.com`)
-   as **Editor**.
-4. Add `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` and `GOOGLE_SHEET_ID` to
-   Vercel. Exact steps come with Phase 5.
+**No database update is needed for Phase 5.** Everything below works on the tables you
+already have. Each extra (Google Sheets, email, Slack, Telegram) switches on when you
+add its keys in Vercel, and all of them are free.
+
+### 11.1 Analytics
+
+Open **Analytics** in the menu. Pick **7, 30 or 90 days**, and optionally one ICP.
+
+| Section | What it tells you |
+| --- | --- |
+| Top tiles | Leads found, contacted, reply rate, meetings booked, won, and the median time to first touch, each compared with the period before |
+| Leads found per day | New leads each day, by source (or **By ICP**) |
+| Funnel | Found → Contacted → Replied → Meeting booked → Proposal → Won, with the share kept at each step |
+| Reply rate by channel | Which platforms (email, LinkedIn, WhatsApp…) get answers |
+| Lead score distribution | How many leads were hot (75+), warm (50–74) or cold |
+| Time to first touch | How quickly the team sends the first message to a new lead |
+| Team | Per rep: leads owned, messages, replies, reply rate, meetings, wins, speed |
+| Best-performing sources | Which sources bring replies and wins, not just volume |
+
+Each chart has a **Table** button that shows the exact numbers behind it.
+
+### 11.2 Export (CSV, Excel, PDF)
+
+On **Leads**, set your filters, then click **Export**:
+
+- **Excel (.xlsx)** and **CSV**: every column (company, contact, role, business email
+  and whether it is *published* or *guessed*, phone, LinkedIn link, score, stage,
+  owner, last outreach, source link and more). Up to 5,000 leads.
+- **PDF report**: a branded report with the Madvert Labs logo, the filters and date
+  range you used, totals and a clean table. Company names link back to the portal.
+  Up to 500 leads.
+
+To export only some leads, tick them in the table and use **Export** in the dark
+selection bar. Leads on the do-not-contact list are never exported. Spreadsheet
+cells that start with `=`, `+`, `-` or `@` are made safe, so a lead's text can never
+run as a formula.
+
+### 11.3 Google Sheets mirror (optional, free)
+
+The portal can keep a Google Sheet up to date with every lead (one way: portal →
+sheet, every 15 minutes). It uses a **service account**, a robot Google user that can
+only open the sheets you share with it.
+
+1. Go to <https://console.cloud.google.com>, create a project (any name), then open
+   **APIs & Services → Library**, search **Google Sheets API** and click **Enable**.
+2. Open **IAM & Admin → Service Accounts → Create service account**. Give it a name
+   such as `madvert-sheets` and click **Done** (it needs no roles).
+3. Click the new account → **Keys → Add key → Create new key → JSON**. A `.json` file
+   downloads. Keep it private, like a password.
+4. Create a Google Sheet (or use an existing one). Click **Share**, paste the service
+   account's email (it ends in `iam.gserviceaccount.com`, and is in the JSON file as
+   `client_email`) and give it **Editor** access.
+5. In Vercel → **Settings → Environment Variables**, add (mark them **Sensitive**):
+
+   | Name | Value |
+   | --- | --- |
+   | `GOOGLE_SERVICE_ACCOUNT_JSON` | The whole contents of the downloaded JSON file (open it in a text editor, copy everything) |
+   | `GOOGLE_SHEET_ID` | The sheet's address from the browser bar (the full link is fine) |
+   | `GOOGLE_SHEET_TAB` | Optional. The tab to write to. Default `Leads` (created if missing) |
+
+   Instead of the JSON you can add `GOOGLE_SERVICE_ACCOUNT_EMAIL` and
+   `GOOGLE_PRIVATE_KEY` (the `private_key` value from the file).
+6. Redeploy. Within 15 minutes the tab fills with your leads. To sync straight away,
+   open **Settings → Notifications → Google Sheets mirror → Sync now**.
+
+The green, amber or red dot on the **Export** button shows the sync status, with the
+time of the last sync. Automatic sync runs with automatic collection (step 6.3), so it
+needs `SUPABASE_SECRET_KEY`.
+
+> **The portal overwrites its tab on every sync.** Don't type in it. For your own notes
+> or formulas, use another tab and refer to this one. Sample and do-not-contact leads
+> are left out.
+
+### 11.4 Notifications: morning digest and hot-lead alerts
+
+![Settings → Notifications](docs/images/settings-notifications.png)
+
+Set them up in **Settings → Notifications**. There are two kinds of message:
+
+| Message | When | What's in it |
+| --- | --- | --- |
+| **Morning digest** | Once a day at the hour you choose (default **08:00 Dubai time**) | Yesterday's numbers, the **top 20 hot leads** still to work, and each person's **follow-ups due today** (overdue ones flagged). By email each teammate gets *their own* follow-ups. |
+| **Hot-lead alert** | Within minutes of a new lead scoring **85 or more** | The company, contact, score, why it's a lead and a link to open it. Each lead alerts only once. |
+
+This is how the "no reply after 3 days" reminder reaches you: the follow-up tasks
+from step 8.3 appear in that person's morning digest on the day they are due, as well
+as on **Tasks**.
+
+They go to any channel you set up. Set up one, two or all three:
+
+**Email (Resend, free up to 3,000 emails a month, 100 a day)**
+
+1. Sign up at <https://resend.com>. Open **API Keys → Create API key** (permission:
+   *Sending access*) and copy it. It starts with `re_`.
+2. In Vercel add `RESEND_API_KEY` (mark it **Sensitive**).
+3. Until you verify a domain, Resend only delivers to **the address you signed up
+   with**. To email the whole team: in Resend open **Domains → Add domain**, add the
+   DNS records it shows at your domain host, wait for *Verified*, then add
+   `NOTIFY_FROM_EMAIL` in Vercel, for example `Madvert Leads <alerts@madvertlabs.com>`.
+
+Each teammate can turn their own digest and alert emails on or off under
+**Settings → Notifications → My notifications**.
+
+**Slack (free)**
+
+1. Go to <https://api.slack.com/apps> → **Create New App → From scratch**, name it
+   *Madvert Leads* and pick your workspace.
+2. Open **Incoming Webhooks**, switch it **On**, click **Add New Webhook to
+   Workspace**, choose the channel (for example `#leads`) and click **Allow**.
+3. Copy the webhook URL (`https://hooks.slack.com/services/…`) and add it in Vercel
+   as `SLACK_WEBHOOK_URL` (mark it **Sensitive**).
+
+**Telegram (free)**
+
+1. In Telegram, message **@BotFather**, send `/newbot` and follow the steps. Copy the
+   token it gives you (it looks like `123456789:AAH…`).
+2. Add the bot to your team group. In the group, send `/start@YourBotName`.
+3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in your browser (with your
+   token in place of `<TOKEN>`). Find `"chat":{"id":-100…` and copy that number,
+   including the minus sign.
+4. In Vercel add `TELEGRAM_BOT_TOKEN` (mark it **Sensitive**) and `TELEGRAM_CHAT_ID`.
+   For a channel instead of a group, make the bot an admin of the channel and use
+   `@yourchannel` as the chat id.
+
+**Then:**
+
+1. Add `APP_URL` in Vercel with your portal's address (for example
+   `https://madvert-leads.vercel.app`), so links in messages open the right place.
+   Without it the portal uses Vercel's production address.
+2. Redeploy. On **Settings → Notifications** each channel now shows **Connected**.
+   Click **Send test** on each one.
+3. Change the time, time zone, number of leads in the digest, or the alert score
+   under **Rules**, then **Save rules**. The **On** switch next to a channel mutes it
+   without removing its keys.
+4. **Send digest now** sends today's digest straight away, to check how it looks.
+
+Messages are sent by automatic collection (step 6.3), which runs every few minutes.
+If it isn't on, nothing is sent automatically. Demo mode never sends anything.
+
+### 11.5 Test it (5 minutes)
+
+1. **Analytics**: switch between 7, 30 and 90 days, click **Table** on a chart, and
+   choose an ICP.
+2. **Leads → Export → PDF report**. Open the file: logo, filters and leads. Tick two
+   leads and export them as Excel from the selection bar.
+3. **Settings → Notifications**: after adding a channel's keys, click **Send test**.
+   A message arrives within seconds.
+4. After setting up the sheet, click **Sync now** and open the sheet.
 
 ---
 
@@ -769,7 +907,8 @@ You will:
 | Supabase Free | $0. 500 MB database, plenty for years of leads. Free projects pause after 7 days with no activity; automatic collection keeps it awake. Old rejected posts are deleted after 30 days. |
 | Vercel | $0 on Hobby for testing; Pro is $20/month for commercial use (see step 9) |
 | GitHub Actions | $0 |
-| Email (Resend free tier) | $0 at team scale |
+| Email (Resend free tier) | $0: 3,000 emails a month, 100 a day. A morning digest for 5 people is about 150 a month. |
+| Google Sheets API, Slack, Telegram | $0. Official, free APIs with no paid key. |
 | Anthropic API | The only paid item. **AI web search** at the default setting (3 searches every 3 hours) is about **$10 a month**: $0.01 per search plus a little for tokens. **AI job board search** (3 searches every 6 hours) adds about **$5 a month**. Checking one post with Claude Haiku costs about **$0.0003–0.0006**, so 10,000 posts a month is roughly **$2–5**. Outreach drafts cost about $0.03 a set and message scores about $0.01 each (Claude Sonnet), so a few dollars a month. A monthly budget cap (default $25) and a free rules-only mode are built in (step 6.2). |
 | Contact enrichment | Reading websites and DNS checks are free. Claude reading a team page costs about **$0.0003** per company. The web search fallback (only when the website or owner can't be found for free) costs about **$0.02** per company and is capped at 10 a day, so **$6 a month at most** and usually much less. All of it counts toward the monthly budget cap. |
 | X (Twitter) connector | **Off.** X's API is paid. It stays off until you decide it is worth the price. |
@@ -835,6 +974,16 @@ These are built into the system, not just guidelines:
 | Drafts or scores say **Rules** | No `ANTHROPIC_API_KEY`, rules-only mode is on, or the monthly AI budget is used up (step 6.2). Rule-based drafts are free and still usable. |
 | Leads you added on the Outreach page aren't in the Live Feed | On purpose: the feed is for leads the portal found. Find them in **Leads → Pitched outside the portal** or on the **Outreach** log. |
 | There's no **Install app** button | The browser can't install apps (for example Firefox on a laptop), or it's already installed. On iPhone use Share → Add to Home Screen. After "Not now" on a phone, the card hides for 14 days; use the menu (☰) → **Install app**. |
+| Google Sheets says "The service account can't edit this sheet" | Share the sheet with the service account's email (it ends in `iam.gserviceaccount.com`) as **Editor** (step 11.3). |
+| Google Sheets says "Sheet not found" | `GOOGLE_SHEET_ID` is wrong. Paste the sheet's full address from the browser bar. |
+| Google Sheets says "Turn on the Google Sheets API…" | Enable the **Google Sheets API** in that Google Cloud project, wait a minute, then **Sync now**. |
+| Google won't let you create a key ("Service account key creation is disabled") | Your Google Workspace blocks keys. Create the project with a personal Google account instead, or ask your Workspace admin to allow it. |
+| The sheet stopped updating | Look at the dot on **Export** or at **Settings → Notifications → Google Sheets mirror** for the error. Automatic sync needs automatic collection (step 6.3). |
+| A channel says **Setup problem** | Read the red line under it: it names the variable that's wrong. Fix it in Vercel and redeploy. |
+| Email test says "verify your sending domain" | Resend only sends to your own address until you verify a domain and set `NOTIFY_FROM_EMAIL` (step 11.4). |
+| Telegram test says "add the bot to the chat" | The bot isn't in that group, or `TELEGRAM_CHAT_ID` is wrong. Add the bot, send `/start@YourBotName`, and read the id again from `getUpdates`. |
+| No morning digest arrived | Check **Settings → Notifications → Recent activity**. It's sent once, from the chosen hour until 6 hours later, and only while automatic collection runs. Check that **Morning digest** is on, and your own **Morning digest email** switch. |
+| A hot lead didn't trigger an alert | Alerts are for new leads (found in the last 2 days) at or above the alert score, at most 5 per run, and never for do-not-contact leads. Each lead alerts once. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
 
 ---
@@ -856,12 +1005,17 @@ npm run db:bundle    # regenerate supabase/setup.sql after editing migrations or
 ```
 
 ```
-src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/, leads/, outreach/, tasks/, pipeline/, templates/; login/, auth/, bot/
-src/app/api/cron/tick/   scheduled entry point: collect due sources, then process the queue
+src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/, leads/, outreach/, tasks/, pipeline/, templates/, analytics/, settings/; login/, auth/, bot/
+src/app/api/cron/tick/   scheduled entry point: collect due sources, process the queue, sync Sheets, send notifications, enrich
 src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
 src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
 src/lib/enrich/          Phase 3: website finder, page readers, decision makers, email patterns + MX, queue, re-scoring
 src/lib/outreach/        Phase 4: outreach repo (Supabase + demo), follow-up rules, lead query, assignment, AI drafts/review
+src/lib/analytics/       Phase 5: analytics maths (compute.ts) and loader; src/components/analytics/ the charts
+src/lib/export/          Phase 5: CSV, Excel (.xlsx) and PDF report builders; route in src/app/api/export/leads/
+src/lib/sheets/          Phase 5: Google service-account auth, Sheets mirror, sync status
+src/lib/notify/          Phase 5: channel config, message formats, senders (Resend, Slack, Telegram), digest + alert runner
+src/lib/settings/        Settings page data; src/components/settings/ its panels
 src/components/lead/     lead page panels; src/components/outreach|pipeline|tasks|leads|templates/ the other Phase 4 pages
 src/lib/sources/         Source health data, AI search rotation (ai-search-plan.ts); src/lib/capture/ manual capture data
 src/lib/setup/           starter ICPs/sources/settings added automatically to an empty database

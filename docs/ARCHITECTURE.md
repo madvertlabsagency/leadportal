@@ -31,6 +31,8 @@ Phase 1 shipped everything from `leads` rightwards: the schema, security, the fe
 and realtime delivery. Phase 2 adds the left side: connectors, dedupe, the keyword
 screen and AI classification, scheduled by Supabase. Phase 3 adds enrichment (below),
 which runs after classification in the same scheduler tick and re-scores the lead.
+Phase 5 adds analytics, exports, the Google Sheets mirror and notifications (below);
+the Sheets sync and notifications also run in the scheduler tick.
 Job boards and HN are planned. Reddit needs approval.
 
 ## Database
@@ -346,6 +348,71 @@ components render the same relative times on the server and in the browser.
 `manual` or `round_robin`. Round-robin gives each new lead to the least-loaded active
 SDR. It falls back to all active members, and can be narrowed per ICP with `by_icp`.
 Lead locks (`locked_by`, `locked_until`) stop two reps from working the same lead.
+
+## Analytics, exports, Sheets and notifications (Phase 5)
+
+Phase 5 adds **no migration**. It reads the Phase 1–4 tables and keeps its own state
+in `settings` rows (key/value JSON).
+
+**Analytics** (`src/lib/analytics/`). `repo.analyticsRaw()` loads the leads found in
+the period and the period before, their outreach messages and team members. All the
+maths is a pure function, `computeAnalytics()`: KPIs, per-day series, funnel, reply
+rate by channel and rep, score bands, time to first touch and source table. That keeps
+it unit-testable and identical in demo and live mode. Days are bucketed in the team's
+time zone. The funnel counts a lead as having reached a stage if it is there now or
+went past it (any outcome implies contact), so it never goes up from one step to the
+next. Charts are Recharts. Series colours are fixed per source, never by rank, and each
+chart has a table view.
+
+**Exports** (`src/lib/export/`, `GET /api/export/leads`).
+
+- The route takes the same query string as the Leads page, plus `format` and optional
+  `ids`. It runs as the signed-in user, so RLS applies, and do-not-contact leads are
+  excluded.
+- Limits: 5,000 rows for CSV/Excel and 500 for PDF.
+- CSV is UTF-8 with a BOM.
+- The `.xlsx` is built by hand (SpreadsheetML zipped with `fflate`): frozen header,
+  filter, real date cells, and an About sheet with the filters.
+- Text that starts with `= + - @` is prefixed so spreadsheets don't run it as a formula.
+- The PDF uses `pdf-lib` with an embedded Inter subset and the logo. Both are bundled
+  with the function through `outputFileTracingIncludes`.
+
+**Google Sheets mirror** (`src/lib/sheets/`).
+
+- It signs a service-account JWT (RS256 with `node:crypto`), exchanges it for a token,
+  then makes three calls:
+  1. Adds the tab if it's missing and formats the header.
+  2. Writes every row with `valueInputOption=RAW`, so nothing is evaluated as a formula.
+  3. Clears rows left over from a longer previous sync.
+- It runs in the scheduler tick at most every 15 minutes, or on **Sync now**.
+- Status is saved in `settings.sheets_sync` and shown on the Export button and Settings.
+
+**Notifications** (`src/lib/notify/`).
+
+- Channels come only from environment variables: Resend for email, a Slack incoming
+  webhook, and the Telegram Bot API. Rules and per-channel mutes live in
+  `settings.notifications`. Each member's email switches live in
+  `team_members.preferences.notifications`.
+- `runNotifications()` runs in every tick (with the admin client) and does two things.
+- **Hot-lead alerts:**
+  - Candidates are leads found in the last 48 hours that score at least the threshold,
+    are not do-not-contact and are not samples. At most 5 per run.
+  - Each lead is claimed by inserting a `lead_events` row of type `alert_sent` before
+    anything is sent, so overlapping ticks can't double-send.
+  - If every channel fails, the claims are deleted and the next tick retries.
+- **Morning digest:**
+  - Due from the chosen local hour for 6 hours.
+  - Claimed by inserting the `settings` row `digest_sent.YYYYMMDD`. The primary key
+    makes it once a day. Claims older than 14 days are removed.
+  - Contents: yesterday's numbers, the top N open hot leads from the last 14 days, and
+    open tasks due by the end of today, grouped by assignee.
+  - Each member's email is personalised with their own follow-ups. Slack and Telegram
+    get one team message.
+- Every send goes through `fetchWithRetry()`, which retries 408/429/5xx and network
+  errors, honours `Retry-After` and times out each attempt. Results and the last error
+  are saved in `settings.notification_state` for the Settings page.
+- Lead text is escaped for each format (HTML, Slack mrkdwn, Telegram HTML).
+- Demo mode never sends.
 
 ## Front end
 

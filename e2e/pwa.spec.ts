@@ -16,7 +16,8 @@ test.describe("Installable app", () => {
 
   test("phones get a bottom tab bar", async ({ page }) => {
     await page.goto("/tasks");
-    const nav = page.getByTestId("bottom-nav");
+    // By role, not test id: while the page streams, React keeps a hidden copy of the bar in the DOM.
+    const nav = page.getByRole("navigation", { name: "Quick navigation" });
     if (test.info().project.name === "mobile") {
       await expect(nav).toBeVisible();
       await nav.getByRole("link", { name: "Outreach" }).click();
