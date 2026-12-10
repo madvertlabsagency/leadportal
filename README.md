@@ -18,7 +18,7 @@ quoted word for word with a link to the source. It never builds cold lists.
 | 3 | Enrichment from public company websites, decision makers, LinkedIn links, labelled email guesses, re-scoring, full contact row with one-click copy | ✅ Done |
 | 4 | Lead page with decision makers, outreach tracking (including LinkedIn messages you send yourself), day-3/day-7 follow-up reminders, reply outcomes, AI drafts and message scoring, templates, pipeline board, tasks, leads table, team assignment | ✅ Done |
 | 5 | Analytics, CSV/Excel/PDF export, Google Sheets mirror, morning digest and hot-lead alerts by email, Slack and Telegram, Settings → Notifications | ✅ Done |
-| 6 | Settings, compliance center, polish, final deploy | Next |
+| 6 | Settings (ICPs, scoring, outreach rules, AI budget and keys), Compliance center (Do-Not-Contact list, opt-out links, data requests), source retry, "Run collectors now" workflow | ✅ Done |
 
 ---
 
@@ -35,10 +35,11 @@ quoted word for word with a link to the source. It never builds cold lists.
 9. [Deploy to Vercel](#9-deploy-to-vercel)
 10. [GitHub Actions](#10-github-actions)
 11. [Analytics, exports, Google Sheets and notifications (Phase 5)](#11-analytics-exports-google-sheets-and-notifications-phase-5)
-12. [Running costs](#12-running-costs)
-13. [Data and compliance rules](#13-data-and-compliance-rules)
-14. [Troubleshooting](#14-troubleshooting)
-15. [For developers](#15-for-developers)
+12. [Settings and the Compliance center (Phase 6)](#12-settings-and-the-compliance-center-phase-6)
+13. [Running costs](#13-running-costs)
+14. [Data and compliance rules](#14-data-and-compliance-rules)
+15. [Troubleshooting](#15-troubleshooting)
+16. [For developers](#16-for-developers)
 
 ---
 
@@ -252,8 +253,10 @@ loaded), the portal adds these six by itself the next time it runs or a page ope
 Nothing you have changed is ever overwritten. To stop using an ICP, switch it off
 (`is_active`) rather than deleting it.
 
-The Settings screen arrives in Phase 6. Until then, edit them in Supabase:
-**Table Editor → icps**.
+Edit them in **Settings → ICPs** (admins and managers): change the keywords, add a new
+ICP with **Add ICP**, or pause one with its switch. Changes apply from the next
+collection run. Step 12.1 explains each field. The same data is in Supabase
+**Table Editor → icps** if you ever need it:
 
 | Column | Meaning |
 | --- | --- |
@@ -265,7 +268,7 @@ The Settings screen arrives in Phase 6. Until then, edit them in Supabase:
 | `is_active` | Turn the ICP on or off |
 | `color` | Colour of its badge in the feed |
 
-To add a new ICP, insert a new row: copy an existing one and change the values.
+To add a new ICP, use **Settings → ICPs → Add ICP**.
 
 ---
 
@@ -311,15 +314,9 @@ waiting" box.
 Without a key the portal still works in **rules-only mode**: free keyword rules,
 fewer and less accurate leads. **Source health → AI classification** shows which mode
 is on and how much has been spent this month. The portal stops using AI by itself at
-the monthly budget, which is **$25** by default. To change it (a Settings page comes
-in Phase 6), run this in the SQL Editor with your own number:
-
-```sql
-update public.settings set value = jsonb_set(value, '{monthly_budget_usd}', '10') where key = 'ai';
-```
-
-The models are set in the same `ai` setting: `classify_model` (default
-`claude-haiku-5-5`) and `draft_model` (default `claude-sonnet-5-5`, used in Phase 4).
+the monthly budget, which is **$25** by default. An admin changes the budget, switches
+rules-only mode on or off, and picks the models in **Settings → AI & keys** (step 12.1).
+The same tab shows this month's spend and an estimate for the whole month.
 
 ### 6.3 Turn on automatic collection
 
@@ -370,8 +367,9 @@ search, Anthropic's official search, finds their public job ads the way a person
 would. We keep only the link, the job title and the text the search quoted. You open the
 link in your browser.
 
-*Optional:* to run collection from somewhere else (Vercel Cron, an uptime monitor),
-add a long random `CRON_SECRET` in Vercel. Then call
+*Optional:* to run collection from somewhere else (the GitHub workflow in step 12.3,
+Vercel Cron, an uptime monitor), add a random `CRON_SECRET` of at least 32 characters in
+Vercel. Then call
 `https://YOUR-ADDRESS/api/cron/tick` with the header
 `Authorization: Bearer YOUR-CRON_SECRET`.
 
@@ -559,8 +557,8 @@ scores 44 (Cold). Once its website, email, phone and WhatsApp are found, it scor
 
 ### 7.5 Options
 
-Until the Settings page arrives (Phase 6), the options are in Supabase:
-**Table Editor → settings → `enrichment`**.
+These advanced options are in Supabase: **Table Editor → settings → `enrichment`**.
+The lead score itself is set in **Settings → Scoring** (step 12.1).
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -616,8 +614,8 @@ and the new pages show "The outreach database update hasn't been applied yet".
 4. In the log form you can choose **Team schedule**, **Custom** (any number of days)
    or **None**.
 
-The schedule lives in Supabase **Table Editor → settings → `follow_up`**
-(`days_after_first_touch`, default `[3, 7]`) until the Settings page arrives in Phase 6.
+An admin changes the schedule in **Settings → Outreach** (for example `3, 7` or
+`2, 5, 10`). The tab shows the resulting reminders before you save.
 
 ### 8.4 Recording how they responded
 
@@ -705,7 +703,8 @@ Proposal stays at Proposal.
 
 Then follow [step 6](#6-collect-leads-automatically-phase-2) to add `ANTHROPIC_API_KEY`
 and turn on automatic collection. The only other optional variables are `CRON_SECRET`,
-`BOT_CONTACT_EMAIL` (shown on the public `/bot` page) and the Reddit keys.
+`BOT_CONTACT_EMAIL` (shown on the public `/bot` page), `OPT_OUT_SECRET` (step 12.2) and
+the Reddit keys. **Settings → AI & keys** shows which keys are set, without showing them.
 
 
 ### Install it as an app (phones and laptops)
@@ -730,18 +729,19 @@ itself when you're back. Lead data is never stored on the device.
 
 Every push runs the checks automatically: type checks, lint, unit tests, database
 security tests, a production build, and end-to-end tests of the Live Feed, Source
-health, Capture, Team, outreach pages, Analytics, exports and Settings. See the
+health, Capture, Team, outreach pages, Analytics, exports, every Settings tab, the
+Compliance center and opt-out links. See the
 **Actions** tab on GitHub. **No secrets are needed for this.**
 
 Collection is scheduled by Supabase, not GitHub (step 6.3, and
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#scheduling-collectors)). A manual
-"run collectors now" GitHub workflow comes in Phase 6. It will need two repository
-secrets (**Settings → Secrets and variables → Actions**):
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#scheduling-collectors)). The
+**Run collectors now** workflow starts one extra run by hand: step 12.3 sets it up.
+It needs two repository secrets (**Settings → Secrets and variables → Actions**):
 
 | Secret | Value |
 | --- | --- |
 | `APP_URL` | Your Vercel address |
-| `CRON_SECRET` | The same random value you set in Vercel |
+| `CRON_SECRET` | The same random value you set in Vercel (32 characters or more) |
 
 ---
 
@@ -900,7 +900,127 @@ If it isn't on, nothing is sent automatically. Demo mode never sends anything.
 
 ---
 
-## 12. Running costs
+## 12. Settings and the Compliance center (Phase 6)
+
+![Settings → ICPs](docs/images/settings-icps.png)
+
+Phase 6 needs **no database update** and no new keys. It works as soon as Vercel
+deploys it.
+
+### 12.1 Settings, tab by tab
+
+Open **Settings** in the left menu. Admins can change everything. Managers can change
+ICPs. Sales reps (SDRs) can see the settings but not change them.
+
+| Tab | What you can change |
+| --- | --- |
+| **ICPs** | Who you look for. Each ICP has a name, where they are (country codes like `AE`, `US`, `GB`, and cities), **intent phrases** (words that show they need help now: "need more patients", "recommend a marketing agency"), **industry words** (what the business is), **exclude** words (job seekers, agencies selling, spam) and a description for the AI. **Add ICP** creates a new one; the switch pauses one without losing its leads. |
+| **Scoring** | How the 0–100 lead score works: the Hot and Warm thresholds, the lowest AI intent score that still becomes a lead, how fast a post loses freshness, and how much the country and the number of contact channels count. The **Preview** shows three example leads re-scored as you type, before you save. |
+| **Outreach** | Follow-up days (default `3, 7`), how new leads are assigned (by hand or **round robin**, and how long a rep keeps a lead locked), **daily limits** per rep (LinkedIn requests and messages, emails, WhatsApp, calls), and your **brand voice**, which the AI uses for drafts. |
+| **Notifications** | The morning digest, hot-lead alerts and the Google Sheets mirror (step 11.4). |
+| **AI & keys** | The **budget meter**: AI spend this month, an estimate for the month, and spend by job (checking posts, finding contacts, drafts). Change the monthly budget, switch **rules-only mode** on (no AI costs at all), and pick the models. Below it, every key the portal can use, with **Set**, **Not set** or **Problem**, what it unlocks, what it costs, and the README step that sets it up. Key values are never shown. |
+
+Sources and RSS feeds are switched on and off on **Source health** (step 6). A source
+whose last run failed shows the error on its card and a **Retry** button.
+
+### 12.2 Compliance center
+
+![Compliance](docs/images/compliance.png)
+
+Open **Compliance** in the left menu.
+
+**Do-Not-Contact list.** Paste emails, websites or phone numbers, one per line (phone
+numbers with the country code, `+971…`). A website blocks the whole company, including
+its subdomains. As soon as you add an entry:
+
+- every matching lead is **hidden**: reps never see it again, and managers see it under
+  **Hidden leads**;
+- new leads that match later are hidden automatically, and contact research skips them;
+- the activity log of each lead hidden from here says why.
+
+Anyone on the team can add entries. Only managers and admins can remove one, and the
+leads it was hiding come back only if no other entry matches them. Shared providers
+like `gmail.com` can't be blocked as a website: add the full email address instead.
+
+**Opt-out links for cold emails.** Every cold email needs a way to opt out
+(CAN-SPAM; also good practice under the UAE PDPL).
+
+1. Type the address you're emailing under **Opt-out links**, then **Make link**.
+2. **Copy line** and paste it at the end of your email, under your name and your
+   business postal address.
+3. When they click it, they see a page with your logo and one button,
+   **Yes, stop contacting me**. One click adds them to the Do-Not-Contact list and hides
+   their leads. They need no account.
+
+Each link only works for the address it was made for, so nobody can use it to opt out
+someone else. Links are signed with a key made from `SUPABASE_SECRET_KEY`, which you
+already have. *Optional:* to use your own key, add `OPT_OUT_SECRET` (32+ random
+characters) in Vercel **before** you start sending, and never change it: links made
+with the old key stop working.
+
+**Data requests (UAE PDPL).** When someone asks what you hold about them, or asks you to
+delete it (managers and admins):
+
+1. Search their email, website or phone number under **Data requests**.
+2. You see every company, person and lead that matches, and where each detail came from
+   (the original public post and the page each contact detail was found on).
+3. **Copy summary for your reply** gives you a plain-text answer to paste into your email.
+4. **Erase and block** deletes the person's details (name, role, email, phone, links),
+   removes their name from their leads, hides those leads and adds them to the
+   Do-Not-Contact list. The company and the public post stay, without the personal
+   details. It can't be undone.
+
+**Where each lead's data came from.** Every lead page has a **Data source record**
+panel: the original post, when it was found, and the page each email, phone number and
+decision maker came from.
+
+**Rules reminders.** Every outreach screen (log a message, drafts, templates, outside
+outreach) shows a short reminder for that platform. The Compliance page summarises the
+three sets of rules, with links to the official texts:
+
+| Rules | The short version |
+| --- | --- |
+| **CAN-SPAM** (email to the USA) | Honest From line and subject, say who you are, include your business postal address, a working opt-out in every email, and honour opt-outs within 10 business days (the portal does it at once). [FTC guide](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business) |
+| **UAE PDPL** (Federal Decree-Law 45 of 2021) | Names, work emails and phone numbers of people are personal data. Marketing to individuals generally needs their consent, and people can object, ask what you hold and ask for deletion. Keep outreach to answering what they asked for in public, and stop at the first "no". [Official text](https://uaelegislation.gov.ae/en/legislations/1972) |
+| **UAE telemarketing** (Cabinet Resolution 56 of 2024) | Marketing calls only from 9:00 am to 6:00 pm UAE time, check the TDRA Do Not Call Register first, say who you are, no pressure, and don't keep calling someone who said no. [Official text](https://uaelegislation.gov.ae/en/legislations/2519) |
+
+> This is a summary to keep the team careful, not legal advice. Ask a UAE lawyer how
+> the PDPL applies to your cold outreach, especially consent for emailing or calling
+> people in the UAE.
+
+### 12.3 Run collectors from GitHub (optional)
+
+Supabase already runs collection every few minutes (step 6.3). This GitHub workflow
+starts one extra run whenever you want, from a phone too.
+
+1. Make a random value of 32+ characters (a password manager's generator works).
+2. In Vercel, add it as `CRON_SECRET` (**Settings → Environment Variables**, tick
+   **Sensitive**), then **Redeploy**.
+3. On GitHub open the repository → **Settings → Secrets and variables → Actions → New
+   repository secret**. Add `APP_URL` (your Vercel address) and `CRON_SECRET` (the same
+   value).
+4. Open **Actions → Run collectors now → Run workflow**. A green tick means it ran; new
+   leads appear in the Live Feed, and the details are on Source health.
+
+To also run it on a timer from GitHub (only if Supabase scheduling is off), remove the
+`#` from the two `schedule` lines in `.github/workflows/collect.yml`.
+
+### 12.4 Test it (5 minutes)
+
+1. **Settings → ICPs**: open **Edit** on an ICP, add an intent phrase, **Save ICP**.
+2. **Settings → Scoring**: change **Hot from** and watch the preview change, then reload
+   the page to undo without saving.
+3. **Settings → AI & keys**: check that every key you added in Vercel says **Set**.
+4. **Compliance**: add a test address such as `test@example.com`. Make an opt-out link
+   for your own email, open it in a private window and click the button. Your address
+   appears on the list as "Opted out with the link in our email". Remove both entries
+   with the bin icon.
+5. **Data requests**: search a website from one of your leads and read where each detail
+   came from (don't press Erase unless you mean it).
+
+---
+
+## 13. Running costs
 
 | Service | Cost |
 | --- | --- |
@@ -915,7 +1035,7 @@ If it isn't on, nothing is sent automatically. Demo mode never sends anything.
 
 ---
 
-## 13. Data and compliance rules
+## 14. Data and compliance rules
 
 These are built into the system, not just guidelines:
 
@@ -934,14 +1054,15 @@ These are built into the system, not just guidelines:
   people-search or data-broker sites. Decision makers are kept as a name and a
   business role taken word for word from the company's site or public press. Nothing
   else is inferred about anyone (no religion, ethnicity, nationality, age or health).
-- Do-not-contact list: leads on it are hidden from SDRs. Details found by enrichment
-  are checked against it too.
+- **Do-Not-Contact list** (step 12.2): matching leads are hidden from SDRs, and
+  collectors and enrichment skip them. Opt-out links add people to it with one click,
+  and data requests can erase a person's details on request.
 - Every change to a lead is written to an activity log that cannot be edited.
 - Keys live only in environment variables and are never committed.
 
 ---
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
@@ -985,10 +1106,17 @@ These are built into the system, not just guidelines:
 | No morning digest arrived | Check **Settings → Notifications → Recent activity**. It's sent once, from the chosen hour until 6 hours later, and only while automatic collection runs. Check that **Morning digest** is on, and your own **Morning digest email** switch. |
 | A hot lead didn't trigger an alert | Alerts are for new leads (found in the last 2 days) at or above the alert score, at most 5 per run, and never for do-not-contact leads. Each lead alerts once. |
 | Capture says "Saved, checking soon" | The post is saved and will be checked on the next automatic run. Add `SUPABASE_SECRET_KEY` to check instantly. |
+| Settings fields are greyed out | Only admins change Scoring, Outreach and AI; managers and admins change ICPs. Ask an admin, or change your role on the Team page. |
+| Settings → AI & keys shows **Problem** on a key | Read the line under it: it says what's wrong (for example "should start with sk-ant-"). Fix the value in Vercel and redeploy. |
+| Compliance says opt-out links need a key or `APP_URL` | Add `SUPABASE_SECRET_KEY` (step 2.6) in Vercel and redeploy. On Vercel the portal knows its own address; elsewhere, also add `APP_URL` (step 11.4). |
+| Someone says the opt-out link "isn't valid" | The link was cut short when copied, or `OPT_OUT_SECRET` was changed after it was sent. Add their address to the Do-Not-Contact list by hand. |
+| "is shared by millions of people" when adding a website | You tried to block a provider like gmail.com, which would block everyone using it. Add their full email address instead. |
+| GitHub **Run collectors now** fails with 401 | `CRON_SECRET` on GitHub must match the one in Vercel, be 32+ characters, and Vercel must be redeployed after adding it. |
+| GitHub **Run collectors now** fails with 503 | The portal can't collect yet: add the Supabase keys in Vercel (step 2.6 and 6). |
 
 ---
 
-## 15. For developers
+## 16. For developers
 
 Stack: Next.js 16 (App Router, Turbopack, Partial Prerendering), React 19,
 TypeScript strict, Tailwind CSS 4, Radix UI, lucide, zod 4, Supabase (Postgres, RLS,
@@ -1005,7 +1133,7 @@ npm run db:bundle    # regenerate supabase/setup.sql after editing migrations or
 ```
 
 ```
-src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/, leads/, outreach/, tasks/, pipeline/, templates/, analytics/, settings/; login/, auth/, bot/
+src/app/                 routes: (portal)/ feed, capture/, sources/, team/, account/, leads/, outreach/, tasks/, pipeline/, templates/, analytics/, settings/, compliance/; login/, auth/, bot/, opt-out/
 src/app/api/cron/tick/   scheduled entry point: collect due sources, process the queue, sync Sheets, send notifications, enrich
 src/connectors/          one file per source behind fetch() -> RawSignal[]; polite HTTP, robots.txt, host policy
 src/lib/pipeline/        dedupe (URL, text hash, SimHash), keyword screen, Claude + rules classification, decide, tick
@@ -1016,6 +1144,8 @@ src/lib/export/          Phase 5: CSV, Excel (.xlsx) and PDF report builders; ro
 src/lib/sheets/          Phase 5: Google service-account auth, Sheets mirror, sync status
 src/lib/notify/          Phase 5: channel config, message formats, senders (Resend, Slack, Telegram), digest + alert runner
 src/lib/settings/        Settings page data; src/components/settings/ its panels
+src/lib/workspace/       Phase 6: ICP, scoring, outreach-rule and AI schemas, key status, Do-Not-Contact matching, opt-out links, workspace repo (Supabase + demo)
+src/lib/compliance/      Phase 6: Compliance page data; src/components/compliance/ its UI; src/app/opt-out/ the public opt-out page
 src/components/lead/     lead page panels; src/components/outreach|pipeline|tasks|leads|templates/ the other Phase 4 pages
 src/lib/sources/         Source health data, AI search rotation (ai-search-plan.ts); src/lib/capture/ manual capture data
 src/lib/setup/           starter ICPs/sources/settings added automatically to an empty database

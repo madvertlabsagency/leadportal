@@ -3,6 +3,7 @@ import "server-only";
 import { connection } from "next/server";
 import { requireMember } from "@/lib/auth";
 import { DEMO_ICPS, generateDemoBacklog } from "@/lib/demo/generator";
+import { demoDb } from "@/lib/demo/outreach-store";
 import { isDemoMode } from "@/lib/env";
 import { FEED_PAGE_SIZE, FEED_SELECT, mapFeedRows } from "@/lib/leads/feed-query";
 import { icpSummarySchema, scoreTierSchema, type FeedLead, type IcpSummary } from "@/lib/leads/types";
@@ -28,7 +29,9 @@ export async function loadFeed(): Promise<FeedLoadResult> {
   if (isDemoMode) {
     await connection(); // sample data uses the current time, so render per request
     const now = Date.now();
-    const leads = generateDemoBacklog(14, 7, new Date(now));
+    // Leads hidden by the Do-Not-Contact list (Compliance) leave the feed, as they do in live mode.
+    const hidden = new Set(demoDb().leads.filter((l) => l.is_dnc).map((l) => String(l.id)));
+    const leads = generateDemoBacklog(14, 7, new Date(now)).filter((l) => !hidden.has(l.id));
     return {
       ok: true,
       props: {

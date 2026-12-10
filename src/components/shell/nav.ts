@@ -30,6 +30,6 @@ export const NAV_MAIN: NavItem[] = [
 export const NAV_WORKSPACE: NavItem[] = [
   { label: "Team", href: "/team", icon: Users },
   { label: "Source health", href: "/sources", icon: Activity },
-  { label: "Compliance", href: "/compliance", icon: ShieldCheck, soon: "Phase 6" },
+  { label: "Compliance", href: "/compliance", icon: ShieldCheck },
   { label: "Settings", href: "/settings", icon: Settings },
 ];

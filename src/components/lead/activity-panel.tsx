@@ -2,10 +2,13 @@
 
 import {
   ArrowRight,
+  Ban,
+  BellRing,
   CalendarPlus,
   Check,
   CircleDot,
   Clock,
+  Eye,
   ListChecks,
   Lock,
   MessageCircleReply,
@@ -15,6 +18,7 @@ import {
   SkipForward,
   Sparkles,
   UserRound,
+  UserX,
 } from "lucide-react";
 import { useState } from "react";
 import { addNote, createTask, updateTask } from "@/app/(portal)/leads/actions";
@@ -94,6 +98,16 @@ function describe(event: ActivityItem, nameOf: (id: string | null) => string | n
         ),
       };
     }
+    case "dnc_hidden": {
+      const reason = typeof event.payload.reason === "string" ? event.payload.reason : null;
+      return { icon: <Ban />, text: <>Hidden: matches the Do-Not-Contact list{reason ? <> ({reason})</> : null}</> };
+    }
+    case "dnc_unhidden":
+      return { icon: <Eye />, text: <>{actor} removed it from the Do-Not-Contact list, so it&apos;s visible again</> };
+    case "personal_data_erased":
+      return { icon: <UserX />, text: <>{actor} erased the person&apos;s details on their request</> };
+    case "alert_sent":
+      return { icon: <BellRing />, text: <>Hot-lead alert sent{event.toValue ? <> (score {event.toValue})</> : null}</> };
     default:
       return { icon: <CircleDot />, text: <>{actor}: {event.type.replace(/_/g, " ")}</> };
   }

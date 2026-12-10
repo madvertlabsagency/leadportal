@@ -4,12 +4,13 @@ import { cn } from "@/lib/utils";
 
 const NOTES: Partial<Record<Platform, string>> = {
   email:
-    "CAN-SPAM & UAE PDPL: write to business addresses only, say who you are, keep the opt-out line, and stop at once if they ask. Opt-outs go on the Do-Not-Contact list automatically.",
+    "CAN-SPAM & UAE PDPL: business addresses only, say who you are, add your business postal address and an opt-out link (make one in Compliance), and stop at once if they ask. Opt-outs go on the Do-Not-Contact list automatically.",
   whatsapp:
     "Only message business numbers they published themselves, introduce yourself, and stop if they ask (UAE PDPL). Mark it with “Stop: don't contact again”.",
   linkedin:
     "Send from your own LinkedIn account, by hand. The portal never logs in to or automates LinkedIn; it only keeps your record.",
-  phone: "Call business numbers only, during business hours, and say who you are first. Stop if they ask (UAE PDPL).",
+  phone:
+    "Business numbers only. UAE numbers: call 9:00 am to 6:00 pm UAE time and check the TDRA Do Not Call Register first (Cabinet Resolution 56/2024). Say who you are and stop if they ask.",
 };
 
 /** The reminder shown on every outreach screen (CAN-SPAM / UAE PDPL). */

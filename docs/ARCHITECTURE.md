@@ -33,6 +33,8 @@ screen and AI classification, scheduled by Supabase. Phase 3 adds enrichment (be
 which runs after classification in the same scheduler tick and re-scores the lead.
 Phase 5 adds analytics, exports, the Google Sheets mirror and notifications (below);
 the Sheets sync and notifications also run in the scheduler tick.
+Phase 6 adds Settings and the Compliance center (below). They change rows the pipeline
+already reads (`icps`, `settings`, `dnc_list`), so no new tables were needed.
 Job boards and HN are planned. Reddit needs approval.
 
 ## Database
@@ -413,6 +415,62 @@ chart has a table view.
   are saved in `settings.notification_state` for the Settings page.
 - Lead text is escaped for each format (HTML, Slack mrkdwn, Telegram HTML).
 - Demo mode never sends.
+
+## Settings and compliance (Phase 6)
+
+No migration: Phase 6 edits rows that earlier phases already read.
+
+**Workspace repo** (`src/lib/workspace/`). `WorkspaceRepo` has a Supabase and a demo
+implementation, like `OutreachRepo`. Pure modules hold the rules so the browser and the
+server action check the same zod schemas:
+
+| Module | What it holds |
+| --- | --- |
+| `icps.ts` | ICP form schema, list parsing (one per line or comma), slugs that fit the `icps.slug` check, row mapping |
+| `rules.ts` | Scoring schema (Warm < Hot, factors 0–1), preview of three sample leads, outreach rules (follow-up days, daily limits, assignment, brand voice), AI settings (models must have a price in `config/ai.ts`), monthly spend summary and straight-line projection |
+| `keys.ts` | Which integrations are configured, from env vars. Returns states and hints only, never a value or part of one |
+| `dnc.ts` | Do-Not-Contact normalisation (email and domain lowercase, phone as digits with country code), input parsing, and matching (a domain entry also matches subdomains and that domain's emails) |
+| `opt-out.ts` | Signed opt-out tokens |
+
+**Settings** (`/settings?tab=…`). Writes go through server actions that check the role
+(admins for scoring, outreach, AI; managers and admins for ICPs) before RLS checks it
+again. Scoring and `min_intent_score` are split across the `scoring` and `ai` settings
+rows; outreach rules merge into `follow_up`, `daily_limits`, `assignment` and `brand`.
+AI spend comes from the `ai_usage_monthly` view (security invoker, managers only).
+
+**Do-Not-Contact list.**
+
+- Adding entries upserts into `dnc_list` (`kind, value` unique, duplicates ignored),
+  then sets `leads.is_dnc` on every lead whose company domain, company email/phone or
+  contact email/phone matches, with a `dnc_hidden` event each. Leads with `is_dnc` are
+  hidden from SDRs by RLS and filtered out of the feed, lists, exports, alerts and
+  enrichment for everyone.
+- Removing an entry (managers) un-hides only leads that no other remaining entry
+  matches, with a `dnc_unhidden` event.
+- Shared email providers (gmail.com…) are refused as domains.
+- The ingest pipeline and enrichment already check new leads against the list.
+
+**Opt-out links** (`/opt-out/<token>`, public in `src/lib/supabase/proxy.ts`).
+
+- Token: `base64url(email) + "." + first 16 bytes of HMAC-SHA256(email)`, base64url.
+  The HMAC key is derived from `OPT_OUT_SECRET`, else the Supabase secret key, with a
+  fixed label. Verification is constant-time, so a link opts out only the address it was
+  made for and can't be forged for another.
+- The page needs a real click (link scanners that prefetch URLs don't opt anyone out),
+  shows the address partly masked, and is `noindex` with `no-referrer`.
+- The confirm action uses the admin client (`added_by` null) to add the email and hide
+  its leads.
+
+**Data requests.** Managers look up an email, domain or phone across companies,
+contacts and leads, with provenance from `companies.enrichment` and
+`contacts.data_source/source_url`. Erase blocks first, then clears the person fields on
+matched leads (all of a domain's leads for a domain request) with a
+`personal_data_erased` event, deletes matching contacts and clears matching company
+email/phone/WhatsApp. Companies and the public post stay.
+
+**Run collectors now** (`.github/workflows/collect.yml`). `workflow_dispatch` only (a
+schedule is commented out), `POST`s `/api/cron/tick` with `Authorization: Bearer
+CRON_SECRET` (32+ characters, compared in constant time) and explains 401/503 answers.
 
 ## Front end
 

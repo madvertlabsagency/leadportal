@@ -13,6 +13,7 @@ import {
   KeyRound,
   Loader2,
   Play,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -403,8 +404,8 @@ function SourceCard({ source, data, now }: { source: SourceView; data: SourcesDa
                 })
               }
             >
-              {running ? <Loader2 className="animate-spin" /> : <Play />}
-              {running ? "Running…" : "Run now"}
+              {running ? <Loader2 className="animate-spin" /> : source.lastStatus === "error" ? <RotateCcw /> : <Play />}
+              {running ? "Running…" : source.lastStatus === "error" ? "Retry" : "Run now"}
             </Button>
           ) : null}
         </div>

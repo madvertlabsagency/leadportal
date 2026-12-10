@@ -3,7 +3,7 @@ import "server-only";
 import type { CurrentMember } from "@/lib/auth";
 import { mapFeedRow } from "@/lib/leads/feed-query";
 import { LEAD_STATUSES, type IcpSummary, type LeadStatus } from "@/lib/leads/types";
-import { DAILY_LIMIT_KEYS, dailyLimitKey, DEFAULT_DAILY_LIMITS, DEFAULT_FOLLOW_UP_DAYS, PLATFORM_LABELS, type Outcome } from "@/lib/outreach/constants";
+import { DAILY_LIMIT_KEYS, dailyLimitKey, DEFAULT_DAILY_LIMITS, DEFAULT_FOLLOW_UP_DAYS, parseDailyLimits, parseFollowUpDays, PLATFORM_LABELS, type Outcome } from "@/lib/outreach/constants";
 import { isLastCheck, nextFollowUpDue, statusAfterOutcome } from "@/lib/outreach/follow-up";
 import { dayRange, DEFAULT_LEAD_QUERY, LEADS_PAGE_SIZE, type LeadQuery } from "@/lib/outreach/lead-query";
 import {
@@ -47,6 +47,9 @@ import { createRng, DEMO_ICPS, generateSampleLead } from "./generator";
 
 type Row = Record<string, unknown> & { id: string };
 
+export type DemoRow = Row;
+export type DemoDb = Db;
+
 type Db = {
   leads: Row[];
   companies: Row[];
@@ -56,12 +59,14 @@ type Db = {
   events: Row[];
   drafts: Row[];
   templates: Row[];
-  dnc: { kind: string; value: string }[];
+  dnc: { kind: string; value: string; id?: string; reason?: string | null; added_by?: string | null; created_at?: string }[];
   preferences: Map<string, Preferences>;
   seq: number;
   history?: DemoHistory;
   /** Status values background jobs would write to the settings table. */
   settings?: Record<string, unknown>;
+  /** Full ICP rows for Settings (created on first use). */
+  icpRows?: Row[];
 };
 
 const DAY = 86_400_000;
@@ -265,7 +270,8 @@ declare global {
   var __madvertDemoOutreach: Db | undefined;
 }
 
-function demoDb(): Db {
+/** The demo database shared by every demo repository in this server process. */
+export function demoDb(): Db {
   globalThis.__madvertDemoOutreach ??= seed();
   return globalThis.__madvertDemoOutreach;
 }
@@ -282,6 +288,18 @@ const SETTINGS: OutreachSettings = {
 export class DemoOutreachRepo implements OutreachRepo {
   readonly mode = "demo" as const;
   constructor(private readonly db: Db = demoDb()) {}
+
+  /** The demo defaults, with whatever was changed on the Settings page. */
+  private liveSettings(): OutreachSettings {
+    const saved = this.db.settings ?? {};
+    const brand = saved.brand as { name?: unknown } | undefined;
+    return {
+      ...SETTINGS,
+      followUpDays: saved.follow_up ? parseFollowUpDays(saved.follow_up) : SETTINGS.followUpDays,
+      dailyLimits: saved.daily_limits ? parseDailyLimits(saved.daily_limits) : SETTINGS.dailyLimits,
+      brandName: typeof brand?.name === "string" && brand.name ? brand.name : SETTINGS.brandName,
+    };
+  }
 
   private nextId(prefix: string) {
     return `demo-${prefix}-${this.db.seq++}`;
@@ -355,7 +373,7 @@ export class DemoOutreachRepo implements OutreachRepo {
     return ICPS;
   }
   async settings() {
-    return SETTINGS;
+    return this.liveSettings();
   }
   async usageToday(memberId: string, timezone: string): Promise<DailyUsage> {
     const usage = Object.fromEntries(DAILY_LIMIT_KEYS.map((k) => [k, 0])) as DailyUsage;
@@ -415,7 +433,7 @@ export class DemoOutreachRepo implements OutreachRepo {
       icps: ICPS,
       me: { id: me.id, role: me.role, name: me.fullName },
       canWork: true,
-      settings: SETTINGS,
+      settings: this.liveSettings(),
       usageToday: await this.usageToday(me.id, SETTINGS.timezone),
       aiAvailable: false,
     };
@@ -623,7 +641,7 @@ export class DemoOutreachRepo implements OutreachRepo {
     if (input.followUpDays !== null && input.followUpDays !== undefined) {
       due = input.followUpDays > 0 ? sentAt + input.followUpDays * DAY : null;
     } else if (!lead.outcome && (lead.status === "contacted" || lead.status === "connected")) {
-      due = nextFollowUpDue(new Date(firstTouch), new Date(sentAt), step, SETTINGS.followUpDays)?.getTime() ?? null;
+      due = nextFollowUpDue(new Date(firstTouch), new Date(sentAt), step, this.liveSettings().followUpDays)?.getTime() ?? null;
     }
     if (due !== null && due < now) due = now;
     this.closeFollowUps(lead.id, "done");
@@ -636,7 +654,7 @@ export class DemoOutreachRepo implements OutreachRepo {
         created_by: me.id,
         kind: "follow_up",
         reason: "no_reply",
-        title: input.followUpDays == null && isLastCheck(step, SETTINGS.followUpDays)
+        title: input.followUpDays == null && isLastCheck(step, this.liveSettings().followUpDays)
           ? `Last check: no reply from ${name}?`
           : `Follow up with ${name} on ${PLATFORM_LABELS[input.platform].replace(" call", "")}`,
         notes: `No reply yet to message ${step}. If they answered, record the response instead.`,

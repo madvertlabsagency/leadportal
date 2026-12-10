@@ -1,11 +1,19 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export const SETTINGS_TABS = [{ key: "notifications", label: "Notifications" }] as const;
+export const SETTINGS_TABS = [
+  { key: "icps", label: "ICPs" },
+  { key: "scoring", label: "Scoring" },
+  { key: "outreach", label: "Outreach" },
+  { key: "notifications", label: "Notifications" },
+  { key: "ai", label: "AI & keys" },
+] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["key"];
 
+const DEFAULT_TAB: SettingsTab = "icps";
+
 export function parseSettingsTab(value: string | undefined): SettingsTab {
-  return SETTINGS_TABS.some((t) => t.key === value) ? (value as SettingsTab) : "notifications";
+  return SETTINGS_TABS.some((t) => t.key === value) ? (value as SettingsTab) : DEFAULT_TAB;
 }
 
 /** Section switcher for the Settings page; the tab lives in the URL so it can be linked to. */
@@ -15,7 +23,7 @@ export function SettingsTabs({ active }: { active: SettingsTab }) {
       {SETTINGS_TABS.map((tab) => (
         <Link
           key={tab.key}
-          href={tab.key === "notifications" ? "/settings" : `/settings?tab=${tab.key}`}
+          href={tab.key === DEFAULT_TAB ? "/settings" : `/settings?tab=${tab.key}`}
           aria-current={tab.key === active ? "page" : undefined}
           scroll={false}
           className={cn(

@@ -5,7 +5,10 @@ test.describe("Settings → Notifications (demo mode)", () => {
     await page.goto("/");
     if (test.info().project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
     await page.getByRole("link", { name: "Settings" }).filter({ visible: true }).click();
-    await expect(page).toHaveURL(/\/settings/);
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByTestId("icps-settings")).toBeVisible(); // ICPs is the first tab
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Notifications" }).click();
+    await expect(page).toHaveURL(/\/settings\?tab=notifications/);
     await expect(page.getByTestId("notifications-settings")).toBeVisible();
     await expect(page.getByText("Demo mode never sends anything.")).toBeVisible();
 
