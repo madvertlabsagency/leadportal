@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import type { AnalyticsLeadRow, AnalyticsMessageRow, AnalyticsRaw, AnalyticsStatusEvent } from "@/lib/analytics/compute";
 import type { CurrentMember } from "@/lib/auth";
 import { FEED_SELECT, mapFeedRow } from "@/lib/leads/feed-query";
 import { icpSummarySchema, LEAD_STATUSES, type IcpSummary, type LeadStatus } from "@/lib/leads/types";
@@ -677,5 +678,93 @@ export class SupabaseOutreachRepo implements OutreachRepo {
     const current = (data?.preferences ?? {}) as Record<string, unknown>;
     const { error } = await this.db.from("team_members").update({ preferences: { ...current, ...prefs } }).eq("id", me.id);
     if (error) throw new RepoError(friendlyDbError(error, "Couldn't save your view."));
+  }
+
+  async analyticsRaw(fromIso: string, toIso: string): Promise<AnalyticsRaw> {
+    const PAGE = 1000;
+    const CAP = 25_000;
+    let truncated = false;
+    // PostgREST returns at most 1,000 rows per request, so read in pages (newest first) up to a cap.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const readAll = async (build: (a: number, b: number) => PromiseLike<{ data: any[] | null; error: { message: string } | null }>) => {
+      const rows: Record<string, unknown>[] = [];
+      for (let start = 0; start < CAP; start += PAGE) {
+        const { data, error } = await build(start, start + PAGE - 1);
+        if (error) throw new Error(friendlyDbError(error, `Couldn't load analytics: ${error.message}`));
+        rows.push(...(data ?? []));
+        if (!data || data.length < PAGE) return rows;
+      }
+      truncated = true;
+      return rows;
+    };
+    const [leadRows, messageRows, eventRows] = await Promise.all([
+      readAll((a, b) =>
+        this.db
+          .from("leads")
+          .select("id, created_at, source_kind, icp_id, lead_score, score_tier, status, owner_id, first_touch_at, outcome, outcome_platform, last_outreach_platform, is_sample")
+          .eq("is_dnc", false)
+          .gte("created_at", fromIso)
+          .lt("created_at", toIso)
+          .order("created_at", { ascending: false })
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        this.db
+          .from("outreach_messages")
+          .select("lead_id, sent_by, platform, sent_at, lead:leads!inner(status, outcome, outcome_platform, last_outreach_platform, icp_id, is_sample, is_dnc)")
+          .gte("sent_at", fromIso)
+          .lt("sent_at", toIso)
+          .eq("lead.is_dnc", false)
+          .order("sent_at", { ascending: false })
+          .range(a, b),
+      ),
+      readAll((a, b) =>
+        this.db
+          .from("lead_events")
+          .select("lead_id, to_value")
+          .eq("type", "status_changed")
+          .gte("created_at", fromIso)
+          .lt("created_at", toIso)
+          .order("created_at", { ascending: false })
+          .range(a, b),
+      ),
+    ]);
+    const leads: AnalyticsLeadRow[] = leadRows.map((r) => ({
+      id: String(r.id),
+      createdAt: String(r.created_at),
+      sourceKind: String(r.source_kind),
+      icpId: (r.icp_id as string | null) ?? null,
+      leadScore: Number(r.lead_score) || 0,
+      scoreTier: r.score_tier as AnalyticsLeadRow["scoreTier"],
+      status: r.status as LeadStatus,
+      ownerId: (r.owner_id as string | null) ?? null,
+      firstTouchAt: (r.first_touch_at as string | null) ?? null,
+      outcome: (r.outcome as AnalyticsLeadRow["outcome"]) ?? null,
+      outcomePlatform: (r.outcome_platform as AnalyticsLeadRow["outcomePlatform"]) ?? null,
+      lastOutreachPlatform: (r.last_outreach_platform as AnalyticsLeadRow["lastOutreachPlatform"]) ?? null,
+      isSample: r.is_sample === true,
+    }));
+    const messages: AnalyticsMessageRow[] = messageRows.flatMap((r) => {
+      const lead = (Array.isArray(r.lead) ? r.lead[0] : r.lead) as Record<string, unknown> | null;
+      if (!lead) return [];
+      return [
+        {
+          leadId: String(r.lead_id),
+          sentBy: (r.sent_by as string | null) ?? null,
+          platform: r.platform as AnalyticsMessageRow["platform"],
+          sentAt: String(r.sent_at),
+          lead: {
+            status: lead.status as LeadStatus,
+            outcome: (lead.outcome as AnalyticsLeadRow["outcome"]) ?? null,
+            outcomePlatform: (lead.outcome_platform as AnalyticsLeadRow["outcomePlatform"]) ?? null,
+            lastOutreachPlatform: (lead.last_outreach_platform as AnalyticsLeadRow["lastOutreachPlatform"]) ?? null,
+            icpId: (lead.icp_id as string | null) ?? null,
+            isSample: lead.is_sample === true,
+          },
+        },
+      ];
+    });
+    const statusEvents: AnalyticsStatusEvent[] = eventRows.map((r) => ({ leadId: String(r.lead_id), toValue: String(r.to_value ?? "") }));
+    return { leads, messages, statusEvents, truncated };
   }
 }

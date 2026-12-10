@@ -24,7 +24,7 @@ export const NAV_MAIN: NavItem[] = [
   { label: "Tasks", href: "/tasks", icon: ListChecks },
   { label: "Pipeline", href: "/pipeline", icon: KanbanSquare },
   { label: "Templates", href: "/templates", icon: MessagesSquare },
-  { label: "Analytics", href: "/analytics", icon: BarChart3, soon: "Phase 5" },
+  { label: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
 
 export const NAV_WORKSPACE: NavItem[] = [

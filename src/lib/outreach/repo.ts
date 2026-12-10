@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AnalyticsRaw } from "@/lib/analytics/compute";
 import type { CurrentMember } from "@/lib/auth";
 import type { IcpSummary, LeadStatus } from "@/lib/leads/types";
 import type { Outcome, Platform } from "./constants";
@@ -102,6 +103,8 @@ export interface OutreachRepo {
   saveDrafts(leadId: string, drafts: DraftToSave[], tone: Tone, model: string | null, me: CurrentMember): Promise<void>;
   updateDraft(id: string, subject: string | null, body: string, me: CurrentMember): Promise<void>;
   savePreferences(prefs: Preferences, me: CurrentMember): Promise<void>;
+  /** Rows for Analytics: leads found in [from, to), messages sent and stage changes in [from, to). */
+  analyticsRaw(fromIso: string, toIso: string, me: CurrentMember): Promise<AnalyticsRaw>;
 }
 
 /** The facts about a lead that drafting and message checks use. Business facts only. */

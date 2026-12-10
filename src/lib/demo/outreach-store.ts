@@ -35,6 +35,8 @@ import {
 } from "@/lib/outreach/repo";
 import type { LogOutreachData, Tone } from "@/lib/outreach/schemas";
 import type { DailyUsage, LeadDetail, MemberOption, MessageReview, OutreachLogItem, OutreachSettings, TaskItem, TemplateItem } from "@/lib/outreach/types";
+import type { AnalyticsLeadRow, AnalyticsRaw } from "@/lib/analytics/compute";
+import { buildDemoHistory, type DemoHistory } from "./analytics-history";
 import { createRng, DEMO_ICPS, generateSampleLead } from "./generator";
 
 /**
@@ -57,6 +59,7 @@ type Db = {
   dnc: { kind: string; value: string }[];
   preferences: Map<string, Preferences>;
   seq: number;
+  history?: DemoHistory;
 };
 
 const DAY = 86_400_000;
@@ -950,5 +953,64 @@ export class DemoOutreachRepo implements OutreachRepo {
 
   async savePreferences(prefs: Preferences, me: CurrentMember) {
     this.db.preferences.set(me.id, { ...(this.db.preferences.get(me.id) ?? {}), ...prefs });
+  }
+
+  async analyticsRaw(fromIso: string, toIso: string): Promise<AnalyticsRaw> {
+    const from = Date.parse(fromIso);
+    const to = Date.parse(toIso);
+    const within = (iso: unknown) => {
+      const t = Date.parse(String(iso));
+      return t >= from && t < to;
+    };
+    this.db.history ??= buildDemoHistory(Date.now(), DEMO_TEAM.filter((m) => m.isActive).map((m) => m.id));
+    const leadOf = (lead: Row): AnalyticsLeadRow => ({
+      id: lead.id,
+      createdAt: String(lead.created_at),
+      sourceKind: String(lead.source_kind),
+      icpId: (lead.icp_id as string | null) ?? null,
+      leadScore: Number(lead.lead_score) || 0,
+      scoreTier: lead.score_tier as AnalyticsLeadRow["scoreTier"],
+      status: lead.status as LeadStatus,
+      ownerId: (lead.owner_id as string | null) ?? null,
+      firstTouchAt: (lead.first_touch_at as string | null) ?? null,
+      outcome: (lead.outcome as AnalyticsLeadRow["outcome"]) ?? null,
+      outcomePlatform: (lead.outcome_platform as AnalyticsLeadRow["outcomePlatform"]) ?? null,
+      lastOutreachPlatform: (lead.last_outreach_platform as AnalyticsLeadRow["lastOutreachPlatform"]) ?? null,
+      isSample: true,
+    });
+    const live = this.db.leads.filter((l) => !l.is_dnc);
+    const liveById = new Map(live.map((l) => [l.id, leadOf(l)]));
+    const history = this.db.history;
+    return {
+      leads: [...history.leads.filter((l) => within(l.createdAt)), ...live.filter((l) => within(l.created_at)).map(leadOf)],
+      messages: [
+        ...history.messages.filter((m) => within(m.sentAt)),
+        ...this.db.messages.flatMap((m) => {
+          const lead = liveById.get(String(m.lead_id));
+          if (!lead || !within(m.sent_at)) return [];
+          return [
+            {
+              leadId: lead.id,
+              sentBy: (m.sent_by as string | null) ?? null,
+              platform: m.platform as AnalyticsLeadRow["outcomePlatform"] & string,
+              sentAt: String(m.sent_at),
+              lead: {
+                status: lead.status,
+                outcome: lead.outcome,
+                outcomePlatform: lead.outcomePlatform,
+                lastOutreachPlatform: lead.lastOutreachPlatform,
+                icpId: lead.icpId,
+                isSample: true,
+              },
+            },
+          ];
+        }),
+      ],
+      statusEvents: [
+        ...history.statusEvents,
+        ...this.db.events.filter((e) => e.type === "status_changed" && within(e.created_at)).map((e) => ({ leadId: String(e.lead_id), toValue: String(e.to_value ?? "") })),
+      ],
+      truncated: false,
+    };
   }
 }
